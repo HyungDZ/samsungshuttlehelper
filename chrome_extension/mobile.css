@@ -1,0 +1,138 @@
+:host { color-scheme: light; font: 1rem/1.45 system-ui, sans-serif; color: #162d32; }
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+button, select, input, summary {
+  min-height: 48px;
+  font: inherit;
+  color: inherit;
+  border-radius: 10px;
+}
+button, select, input {
+  border: 1px solid #aabcc0;
+  padding: 8px 12px;
+  background: #fff;
+}
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 3px solid #096f73;
+  outline-offset: 2px;
+}
+.launcher {
+  position: fixed;
+  z-index: 2147483001;
+  right: 12px;
+  top: max(118px, 18dvh);
+  background: #075c58;
+  color: #fff;
+  font-weight: 650;
+  box-shadow: 0 2px 8px #162d324d;
+}
+.panel {
+  position: fixed;
+  z-index: 2147483001;
+  inset: auto 0 0;
+  max-height: 46dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -4px 22px #162d3240;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+header, .basis, .tabs, form { display: flex; align-items: center; gap: 8px; }
+header { justify-content: space-between; padding: 5px 12px; border-bottom: 1px solid #dce5e6; }
+.body { overflow: auto; overscroll-behavior: contain; padding: 10px 12px; display: grid; gap: 8px; }
+.has-selection .body { display: block; }
+.has-selection .body > * { margin-block: 0 8px; }
+.has-selection .body-title { font-size: 1em; }
+.has-selection .trip-name { overflow-wrap: anywhere; }
+.trip-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.trip-picker select { width: 100%; min-width: 0; }
+.conditions > :not(summary) { margin-top: 8px; }
+.conditions select { width: 100%; }
+select { max-width: 100%; }
+.body > *, .basis > *, form input { min-width: 0; }
+.basis { flex-wrap: wrap; justify-content: space-between; }
+.tabs > *, form input { flex: 1; }
+.tabs button[aria-pressed="true"] { background: #075c58; color: #fff; border-color: #075c58; }
+.shuttle-time-filter { display: block; }
+.shuttle-time-filter fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 6px 8px 8px;
+  border: 1px solid #dce5e6;
+  border-radius: 10px;
+}
+.shuttle-time-boundary { display: grid; gap: 3px; }
+.shuttle-time-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.shuttle-time-parts select { width: 100%; min-inline-size: 0; padding-inline: 4px; }
+.shuttle-time-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.shuttle-time-status { margin-block-start: 4px; color: #405960; }
+.shuttle-time-status:empty { display: none; }
+p, h3 { margin: 0; overflow-wrap: anywhere; }
+.hint { color: #405960; }
+.time { font-size: 1.15em; font-weight: 700; }
+.stop { text-align: left; display: grid; width: 100%; }
+.stop span { color: #405960; }
+summary { padding: 11px 3px; cursor: pointer; }
+.shuttle-route-catalog > div:first-of-type { display: flex; flex-wrap: wrap; gap: 6px; }
+.shuttle-route-catalog input { flex: 1; min-width: 0; }
+.shuttle-route-catalog details { border-block-start: 1px solid #d9e4e4; }
+.shuttle-route-catalog details > :not(summary) { margin-block-end: 8px; }
+ol { margin: 0 0 0 1.2em; padding: 0; }
+.pins { position: fixed; overflow: hidden; pointer-events: none; z-index: 2147482999; }
+.route-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pins button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.pin-dot {
+  width: 14.4px;
+  height: 14.4px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #075c58;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 7px;
+  line-height: 1;
+  font-weight: 700;
+  text-shadow: 0 0 1px #162d32, 0 0 2px #162d32;
+  box-shadow: 0 1px 2px #162d3280;
+}
+.pins button.off .pin-dot { background: #b91c1c; }
+.pins button.selected { z-index: 1; }
+.pins button.selected .pin-dot { border-color: #fde047; box-shadow: 0 0 0 1px #fde047; }
+.point-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483002;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  background: #162d3222;
+}
+.point-picker p { padding: 10px 12px; background: #fff; border-radius: 10px; }

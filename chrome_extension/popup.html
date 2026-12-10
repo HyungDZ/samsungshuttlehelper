@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Samsung Shuttle Helper</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { width: 320px; font-family: "Malgun Gothic", sans-serif; padding: 12px; margin: 0; font-size: 12px; color: #1f2328; }
+    h3 { margin: 0 0 8px; color: #0b57d0; font-size: 14px; }
+    .box { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; line-height: 1.5; }
+    .meta-row { margin: 2px 0; }
+    .launch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+    .launch-btn {
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      padding: 8px 6px; border-radius: 8px; font-size: 12px; font-weight: 700;
+      text-decoration: none; text-align: center; border: 1px solid transparent;
+    }
+    .launch-btn.land { background: #047857; color: #fff; }
+    .launch-btn.land:hover { background: #065f46; }
+    .launch-btn.map { background: #0b57d0; color: #fff; }
+    .launch-btn.map:hover { background: #0842a0; }
+    .sec-label { font-weight: 700; font-size: 11.5px; color: #334155; margin: 0 0 5px; }
+    .area-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+    .area-chip {
+      padding: 4px 8px; border-radius: 99px; border: 1px solid #cbd5e1;
+      background: #fff; color: #1e293b; font-size: 11px; font-weight: 600;
+      text-decoration: none;
+    }
+    .area-chip:hover { border-color: #047857; color: #047857; background: #ecfdf5; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 11.5px; }
+    input[type="file"] { width: 100%; font-size: 11px; }
+    .status { margin-top: 6px; font-weight: 600; color: #116329; }
+    .reset-link { margin-top: 6px; display: none; border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer; }
+    .note { font-size: 11px; color: #57606a; margin-top: 10px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <h3>🚌 Samsung Shuttle Helper</h3>
+  <div class="launch-grid">
+    <a class="launch-btn land" id="openLandBtn" href="https://new.land.naver.com/complexes?ms=36.815129,127.113894,14&a=APT:ABYG:JGC&e=RETAIL" target="_blank" rel="noopener noreferrer">🏠 네이버 부동산 ↗</a>
+    <a class="launch-btn map" id="openMapBtn" href="https://map.naver.com/p?c=14150252.5366,4413455.3442,14,0,0,0,dh" target="_blank" rel="noopener noreferrer">🗺 네이버 지도 ↗</a>
+  </div>
+
+  <form id="sharedPlaceForm">
+    <label for="sharedPlace">네이버 지도·부동산 공유 링크</label>
+    <input id="sharedPlace" type="text" placeholder="복사한 링크 붙여넣기" />
+    <button type="submit">웹에서 통근 확인</button>
+    <p id="sharedPlaceStatus" role="status"></p>
+  </form>
+
+  <div class="sec-label">📌 천안·아산 주요 권역 (네이버 부동산 바로 열기)</div>
+  <div class="area-chips" id="areaChips"></div>
+
+  <details>
+    <summary>기기 데이터 설정</summary>
+    <div class="box" id="metaBox">데이터 로딩 중...</div>
+    <label for="fileInput">로컬 shuttle_master.json 수동 덮어쓰기 (선택)</label>
+    <input type="file" id="fileInput" accept=".json" />
+    <div class="status" id="status" role="status"></div>
+    <button type="button" class="reset-link" id="resetDataBtn">내장 데이터로 되돌리기</button>
+  </details>
+  <div class="note">네이버 모바일 웹에서 통근 버튼을 누르세요. 시간표와 정류장 데이터는 기기에서 읽습니다.</div>
+  <script src="popup.js"></script>
+</body>
+</html>

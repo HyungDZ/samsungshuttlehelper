@@ -1,0 +1,22 @@
+# Samsung Shuttle Helper
+
+네이버 부동산과 네이버 지도에서 선택한 위치를 기준으로 가까운 사내 통근버스 정류장과 운행 정보를 확인하는 Chrome 확장 프로그램입니다. Python 도구는 UVIS BUS 화면에서 수집한 노선과 정류장 좌표를 병합합니다.
+
+## 개발 환경
+
+Python 3.10 이상과 Node.js가 필요합니다. Android 기기와 ADB는 UVIS BUS 화면 수집을 실행할 때만 필요합니다.
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+저장소에 포함된 테스트는 실제 휴대전화를 조작하지 않고 실행됩니다. 기존 작업 폴더에서 사내 데이터와 함께 보관 중인 통합 테스트도 같은 명령으로 실행할 수 있습니다.
+
+## 확장 프로그램 불러오기
+
+1. 로컬 작업 환경에서 생성한 `shuttle_master.json`을 `chrome_extension/data/shuttle_master.json`에 둡니다. 수집한 입력 파일이 `output/`에 있다면 `python -m src.merger`로 생성할 수 있습니다.
+2. Chrome에서 `chrome://extensions`를 열고 개발자 모드를 켭니다.
+3. **압축해제된 확장 프로그램을 로드합니다**를 선택하고 `chrome_extension` 폴더를 엽니다.
+
+실제 노선, 시간표, 정류장 좌표, 기기 캡처와 이를 포함한 배포 ZIP은 로컬에 보관합니다. `config/service_day_notices.json`에 사업장명과 운행 안내 문구를 JSON 객체로 저장하면 마스터 데이터 생성 시 함께 병합됩니다. 버전 관리에 새 파일을 추가하기 전에는 `git diff --cached`에서 내용을 확인합니다.

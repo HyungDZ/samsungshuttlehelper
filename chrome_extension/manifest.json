@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "Samsung Shuttle Helper",
+  "version": "1.7.54",
+  "description": "네이버 모바일 지도와 부동산에서 사업장별 사내 통근버스 시간표와 정류장 정보를 로컬로 확인합니다.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://new.land.naver.com/*",
+    "https://fin.land.naver.com/*",
+    "https://m.land.naver.com/*",
+    "https://map.naver.com/*",
+    "https://m.map.naver.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Samsung Shuttle Helper"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://new.land.naver.com/*",
+        "https://fin.land.naver.com/*",
+        "https://m.land.naver.com/*",
+        "https://map.naver.com/*",
+        "https://m.map.naver.com/*"
+      ],
+      "js": [
+        "naver_camera.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://new.land.naver.com/*",
+        "https://fin.land.naver.com/*",
+        "https://m.land.naver.com/*",
+        "https://map.naver.com/*",
+        "https://m.map.naver.com/*"
+      ],
+      "js": [
+        "shuttle_engine.js",
+        "map_motion.js",
+        "mobile_model.js",
+        "mobile.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}
