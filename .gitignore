@@ -3,10 +3,15 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/CHANGELOG.md
 !/pytest.ini
 !/requirements.txt
 !/crawl_shuttle.py
 !/crawl_uvis_list.py
+
+!/docs/
+/docs/*
+!/docs/samsung-shuttle-helper-user-guide-1.7.60.pdf
 
 !/src/
 /src/*
