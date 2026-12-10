@@ -294,10 +294,13 @@
 
     const pickTop = (direction) =>
       stations
-        .filter((s) => !s.is_destination && s.direction === direction && filterStationByWorkType(s, workType)
+        .filter((s) => isLocatedStation(s) && s.direction === direction && filterStationByWorkType(s, workType)
           && (!pairOnly || s.has_roundtrip_pair))
-        .map((s) => {
-          const dist = haversineM(lat, lng, s.lat, s.lng);
+        .map((s) => ({ station: s, distance: haversineM(lat, lng, s.lat, s.lng) }))
+        .filter(({ distance }) => distance <= maxRadiusM)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, topN)
+        .map(({ station: s, distance }) => {
           const filteredRoutes =
             workType === "ALL"
               ? s.routes || []
@@ -308,14 +311,11 @@
                 );
           return {
             ...s,
-            distance_m: Math.round(dist),
-            walk_min: estimateWalkMin(dist),
+            distance_m: Math.round(distance),
+            walk_min: estimateWalkMin(distance),
             filtered_routes: filteredRoutes,
           };
-        })
-        .filter((s) => s.distance_m <= maxRadiusM)
-        .sort((a, b) => a.distance_m - b.distance_m)
-        .slice(0, topN);
+        });
 
     const goTop = pickTop("출근");
     const offTop = pickTop("퇴근");
@@ -323,18 +323,24 @@
     return { goTop, offTop, risks };
   }
 
+  function isLocatedStation(station) {
+    return !station.is_destination && Number.isFinite(station.lat) && Number.isFinite(station.lng)
+      && Math.abs(station.lat) < 85 && Math.abs(station.lng) <= 180;
+  }
+
   function findClosestAnyStation(masterData, lat, lng) {
     const stations = (masterData && masterData.stations) || [];
-    if (!stations.length) return null;
     let best = null;
+    let bestDistance = Infinity;
     for (const s of stations) {
-      if (s.is_destination) continue;
+      if (!isLocatedStation(s)) continue;
       const dist = haversineM(lat, lng, s.lat, s.lng);
-      if (!best || dist < best.distance_m) {
-        best = { ...s, distance_m: Math.round(dist), walk_min: estimateWalkMin(dist) };
+      if (dist < bestDistance) {
+        best = s;
+        bestDistance = dist;
       }
     }
-    return best;
+    return best && { ...best, distance_m: Math.round(bestDistance), walk_min: estimateWalkMin(bestDistance) };
   }
 
   function evaluateCommuteRisks(goTop, offTop) {
@@ -343,24 +349,24 @@
     const bestOff = offTop[0];
 
     if (!bestGo && !bestOff) {
-      risks.push({ level: "high", text: "반경 3km 내 통근버스 정류장 없음" });
+      risks.push({ level: "high", text: "반경 3km 내 좌표가 있는 통근버스 정류장 없음" });
       return risks;
     }
     if (!bestGo) {
-      risks.push({ level: "high", text: "출근 정류장 없음 (편도 통근 리스크)" });
+      risks.push({ level: "high", text: "반경 3km 내 좌표가 있는 출근 정류장 없음" });
     } else if (bestGo.distance_m > 700) {
       risks.push({
         level: "warn",
-        text: `최근접 출근 정류장 도보 ${bestGo.walk_min}분 (${bestGo.distance_m}m)`,
+        text: `최근접 출근 정류장 도보 추정 ${bestGo.walk_min}분 (직선 ${bestGo.distance_m}m)`,
       });
     }
 
     if (!bestOff) {
-      risks.push({ level: "warn", text: "반경 3km 내 퇴근 정류장 미확인 (일부 권역 퇴근 수집 진행중)" });
+      risks.push({ level: "warn", text: "반경 3km 내 좌표가 있는 퇴근 정류장 없음" });
     } else if (bestOff.distance_m > 700) {
       risks.push({
         level: "warn",
-        text: `최근접 퇴근 정류장 도보 ${bestOff.walk_min}분 (${bestOff.distance_m}m)`,
+        text: `최근접 퇴근 정류장 도보 추정 ${bestOff.walk_min}분 (직선 ${bestOff.distance_m}m)`,
       });
     }
 
@@ -369,7 +375,7 @@
       if (pairGap > 300) {
         risks.push({
           level: "warn",
-          text: `출·퇴근 정류장 간 거리 ${Math.round(pairGap)}m (300m 초과)`,
+          text: "출·퇴근 정류장 간 직선거리 300m 초과",
         });
       }
     }

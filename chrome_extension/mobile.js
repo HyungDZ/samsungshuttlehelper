@@ -1,10 +1,12 @@
 /* Mobile commute view. Private schedules and pins live inside a closed shadow root. */
-window.startShuttleMobile = async function () {
+window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   const engine = window.ShuttleEngine;
   const model = window.ShuttleMobileModel;
-  const saved = await chrome.storage.local.get([
+  const standalone = Boolean(loadLocalAssets);
+  const storage = standalone ? null : chrome.storage;
+  const saved = await storage?.local.get([
     "shuttleWorkplace", "shuttleTripSelection", "customShuttleMaster",
-  ]).catch(() => ({}));
+  ]).catch(() => null) || {};
   let schedule, trips = [], workplaces = [];
   let loadState = "loading";
   const isMap = /^(m\.)?map\.naver\.com$/.test(location.hostname);
@@ -25,7 +27,7 @@ window.startShuttleMobile = async function () {
   routeCanvas.setAttribute("aria-hidden", "true");
   const markers = element("div");
   pins.append(routeCanvas, markers);
-  const launcherLabel = isMap ? "주변 통근버스" : "이 위치에서 통근";
+  const launcherLabel = standalone ? "시간표 열기" : isMap ? "주변 통근버스" : "이 위치에서 통근";
   const launcher = button(launcherLabel, open);
   launcher.className = "launcher";
   launcher.setAttribute("aria-expanded", "false");
@@ -35,11 +37,19 @@ window.startShuttleMobile = async function () {
   panel.id = "shuttle-sheet";
   panel.setAttribute("aria-label", "통근버스");
   panel.hidden = true;
+  const grip = button("", () => setExpanded(!panel.classList.contains("is-expanded")));
+  grip.className = "sheet-grip";
+  setExpanded(false);
+  model.bindSheetSwipe(grip, panel, (direction) => {
+    if (direction === "up") setExpanded(true);
+    else if (panel.classList.contains("is-expanded")) setExpanded(false);
+    else close();
+  });
   root.append(pins, launcher, panel);
   document.body.append(host);
 
   let workplace = "";
-  let direction = isMap ? "출근" : "";
+  let direction = isMap || standalone ? "출근" : "";
   let workType = "ALL";
   let timeRange = null;
   let origin = null;
@@ -61,14 +71,15 @@ window.startShuttleMobile = async function () {
     if (loadState === "ready") return;
     loadState = "loading";
     if (!panel.hidden) render();
-    const assets = await chrome.runtime.sendMessage({ type: "shuttle-local-assets" }).catch(() => null);
     try {
+      const assets = await (standalone ? loadLocalAssets() : chrome.runtime.sendMessage({ type: "shuttle-local-assets" }));
       if (!assets?.master) throw new Error("Missing local timetable");
       schedule = model.scheduleFor(saved.customShuttleMaster || assets.master);
       trips = schedule.routes;
       workplaces = [...new Set(trips.map((trip) => trip.workplace))];
-      workplace = workplaces.includes(saved.shuttleWorkplace) ? saved.shuttleWorkplace
-        : (isMap || workplaces.length === 1 ? workplaces[0] : "") || "";
+      const preferredWorkplace = workplace || saved.shuttleWorkplace;
+      workplace = workplaces.includes(preferredWorkplace) ? preferredWorkplace
+        : (isMap || standalone || workplaces.length === 1 ? workplaces[0] : "") || "";
       css.textContent = assets.css;
       loadState = "ready";
     } catch (_) {
@@ -109,11 +120,17 @@ window.startShuttleMobile = async function () {
   }
 
   function close() {
+    setExpanded(false);
     panel.hidden = true;
     launcher.hidden = false;
     launcher.setAttribute("aria-expanded", "false");
     paintPins();
     launcher.focus();
+  }
+
+  function setExpanded(expanded) {
+    panel.classList.toggle("is-expanded", expanded);
+    grip.setAttribute("aria-label", expanded ? "패널을 절반 높이로" : "패널을 크게 보기");
   }
 
   function focusBody(selector) {
@@ -142,7 +159,7 @@ window.startShuttleMobile = async function () {
     entry = model.chooseEntry(stop, workType, recentTrip, timeRange);
     geometry = model.routeGeometry(entry?.trip);
     if (entry) saveEntry();
-    if (center) model.centerMap(camera, (entry?.stop || stop).point);
+    if (center) model.centerMap(camera, stop.point);
     if (panel.hidden) { open(); return; }
     render();
     focusBody(".body-title");
@@ -178,7 +195,7 @@ window.startShuttleMobile = async function () {
 
   function saveEntry() {
     recentTrip = model.preference(stop, entry);
-    chrome.storage.local.set({ shuttleTripSelection: recentTrip }).catch(() => {});
+    storage?.local.set({ shuttleTripSelection: recentTrip }).catch(() => {});
   }
 
   function stopCaption(candidate, dir) {
@@ -194,6 +211,16 @@ window.startShuttleMobile = async function () {
     item.dataset.listKey = JSON.stringify([source, candidate.id]);
     item.append(element("strong", candidate.name), element("span", stopCaption(candidate, direction)));
     list.append(item);
+  }
+
+  function renderLocation(body, location, action, summary) {
+    body.append(element("p", model.locationLabel(location, action), "hint"));
+    if (model.hasCoordinates(location.point)) {
+      const details = element("details");
+      details.append(element("summary", summary), element("p",
+        `위도 ${location.point.lat.toFixed(6)} · 경도 ${location.point.lng.toFixed(6)}`, "hint"));
+      body.append(details);
+    }
   }
 
   function renderDetail(body) {
@@ -232,7 +259,7 @@ window.startShuttleMobile = async function () {
         const last = trip.stops.at(-1);
         body.append(element("p", `${last.eta} ${last.name} 도착 예정`));
       }
-      if (geometry.segments.length) {
+      if (!standalone && geometry.segments.length) {
         const help = element("details");
         help.append(element("summary", "정류장 연결선"), element("p", model.routeHelp, "hint"));
         body.append(help);
@@ -258,13 +285,14 @@ window.startShuttleMobile = async function () {
     }
     const location = entry?.stop || stop;
     const action = location.is_destination ? "사업장 도착" : direction === "출근" ? "승차" : "하차";
-    body.append(element("p", model.locationLabel(location, action), "hint"));
-    if (model.hasCoordinates(location.point)) {
-      const locationDetails = element("details");
-      locationDetails.append(element("summary", `${action} 위치`), element("p",
-        `위도 ${location.point.lat.toFixed(6)} · 경도 ${location.point.lng.toFixed(6)}`, "hint"));
-      body.append(locationDetails);
+    renderLocation(body, location, action, `${action} 위치`);
+    if (model.hasDifferentRepresentative(stop, location)) {
+      const details = element("details");
+      details.append(element("summary", `목록 기준 위치 · ${model.locationLabel(stop, action)}`),
+        element("p", `위도 ${stop.point.lat.toFixed(6)} · 경도 ${stop.point.lng.toFixed(6)}`, "hint"));
+      body.append(details);
     }
+    if (entry) body.append(model.uvisVerification(entry, schedule.service_day, standalone));
   }
 
   function getStops(dir) {
@@ -277,8 +305,9 @@ window.startShuttleMobile = async function () {
 
   function render() {
     const header = element("header");
-    header.append(stop ? button("목록으로", returnToList) : element("strong", "통근버스"),
-      button(stop ? "접기" : "닫기", close));
+    const actions = element("div", null, "sheet-actions");
+    actions.append(model.feedbackLink(), button(stop ? "접기" : "닫기", close));
+    header.append(stop ? button("목록으로", returnToList) : element("strong", "통근버스"), actions);
     launcher.setAttribute("aria-label", stop ? `${stop.name} · ${direction} 상세 펼치기` : launcherLabel);
     const body = element("div", null, "body");
     if (loadState !== "ready") {
@@ -290,7 +319,7 @@ window.startShuttleMobile = async function () {
         retry.className = "retry-assets";
         body.append(retry);
       }
-      panel.replaceChildren(header, body);
+      panel.replaceChildren(grip, header, body);
       return;
     }
     panel.classList.toggle("has-selection", Boolean(stop));
@@ -305,7 +334,7 @@ window.startShuttleMobile = async function () {
     const mapStatus = element("div", null, "map-status");
     mapStatus.setAttribute("role", "status");
     mapStatus.append(cameraStatus);
-    body.append(mapStatus, cameraRecovery);
+    if (!standalone) body.append(mapStatus, cameraRecovery);
 
     const conditions = stop ? element("details", null, "conditions") : body;
     if (stop) {
@@ -320,7 +349,7 @@ window.startShuttleMobile = async function () {
     workplacePicker.value = workplace;
     workplacePicker.addEventListener("change", () => {
       workplace = workplacePicker.value;
-      chrome.storage.local.set({ shuttleWorkplace: workplace }).catch(() => {});
+      storage?.local.set({ shuttleWorkplace: workplace }).catch(() => {});
       applyFilters(true);
       focusBody(".workplace");
     });
@@ -350,7 +379,8 @@ window.startShuttleMobile = async function () {
     refreshOrigin.className = "refresh-origin";
     const selectOrigin = button("지도에서 기준점 선택", chooseOrigin);
     selectOrigin.className = "choose-origin";
-    basis.append(element("span", `조회 기준 · ${origin?.title || "위치 미확인"}`), refreshOrigin, selectOrigin);
+    basis.append(element("span", `조회 기준 · ${origin?.title || "위치 미확인"}`));
+    if (!standalone) basis.append(refreshOrigin, selectOrigin);
     conditions.append(basis);
     const sets = {};
     pinTargets = [];
@@ -387,6 +417,7 @@ window.startShuttleMobile = async function () {
         tab.append(show);
       }
       if (!direction) {
+        body.append(element("p", model.recommendationScope, "hint"));
         for (const dir of ["출근", "퇴근"]) {
           const hit = sets[dir].nearby[0];
           const shortcut = button(hit ? `${dir} · ${hit.name}` : `${dir} · 정류장 시간표 검색`, () => {
@@ -413,7 +444,7 @@ window.startShuttleMobile = async function () {
         } else if (!stop) {
           const title = element("h3", "근처 정류장", "body-title");
           title.tabIndex = -1;
-          body.append(title);
+          body.append(title, element("p", model.recommendationScope, "hint"));
           if (!listing.nearby.length && origin) body.append(element("p", timeRange
             ? "이 시간대에 3km 안에서 예정시각이 확인된 정류장이 없어요."
             : model.nearbyMessage(listing.stops, origin), "hint"));
@@ -450,8 +481,8 @@ window.startShuttleMobile = async function () {
         }
       }
     }
-    panel.replaceChildren(header, body);
-    syncCameraControls();
+    panel.replaceChildren(grip, header, body);
+    if (!standalone) syncCameraControls();
     paintPins();
   }
 
@@ -577,13 +608,13 @@ window.startShuttleMobile = async function () {
   }
 
   let frame = 0;
-  window.addEventListener("samsung-shuttle-map-camera", (event) => {
+  if (!standalone) window.addEventListener("samsung-shuttle-map-camera", (event) => {
     camera = model.readCamera(event.detail);
     syncCameraControls();
     if (!camera) paintPins();
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; paintPins(); });
   });
-  if (!isMap) window.addEventListener("samsung-shuttle-property-origin", (event) => {
+  if (!standalone && !isMap) window.addEventListener("samsung-shuttle-property-origin", (event) => {
     const next = model.readPropertyOrigin(event.detail);
     if (next?.lat === propertyOrigin?.lat && next?.lng === propertyOrigin?.lng) return;
     propertyOrigin = next;
@@ -594,7 +625,7 @@ window.startShuttleMobile = async function () {
     else paintPins();
   });
   window.addEventListener("popstate", () => { if (!panel.hidden) close(); });
-  chrome.storage.onChanged?.addListener((changes, area) => {
+  storage?.onChanged?.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.shuttleTripSelection) recentTrip = changes.shuttleTripSelection.newValue;
     const changed = changes.shuttleWorkplace?.newValue;
@@ -614,7 +645,27 @@ window.startShuttleMobile = async function () {
     event.preventDefault();
     event.stopPropagation();
   });
-  window.dispatchEvent(new Event("samsung-shuttle-camera-request"));
-  trackShuttlePinTaps(pins, "button", ".pin-dot");
+  if (!standalone) {
+    window.dispatchEvent(new Event("samsung-shuttle-camera-request"));
+    trackShuttlePinTaps(pins, "button", ".pin-dot");
+  }
   await loadAssets();
+  if (standalone && loadState === "ready") open();
+  return {
+    get ready() { return loadState === "ready"; },
+    setOrigin(point) {
+      origin = point;
+      resetSelection();
+      if (panel.hidden) open();
+      else render();
+    },
+    async reload() {
+      resetSelection();
+      stopLists.clear();
+      loadState = "loading";
+      await loadAssets();
+      if (loadState === "ready" && panel.hidden) open();
+      return loadState === "ready";
+    },
+  };
 };

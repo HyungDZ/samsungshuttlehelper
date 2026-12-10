@@ -13,7 +13,17 @@ button, select, input {
   background: #fff;
 }
 button { cursor: pointer; }
-button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+.uvis-app-link, .shuttle-feedback {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #e5f4ed;
+  color: #124d36;
+  font-weight: 700;
+}
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible {
   outline: 3px solid #096f73;
   outline-offset: 2px;
 }
@@ -21,6 +31,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   position: fixed;
   z-index: 2147483001;
   right: 12px;
+  top: 118px;
   top: max(118px, 18dvh);
   background: #075c58;
   color: #fff;
@@ -31,17 +42,46 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   position: fixed;
   z-index: 2147483001;
   inset: auto 0 0;
-  max-height: 46dvh;
+  height: 46vh;
+  height: 46dvh;
   display: flex;
   flex-direction: column;
   background: #fff;
   border-radius: 18px 18px 0 0;
   box-shadow: 0 -4px 22px #162d3240;
   padding-bottom: env(safe-area-inset-bottom);
+  transform: translateY(var(--sheet-drag-y, 0px));
+  transition: transform 180ms ease, height 180ms ease;
 }
+.panel.is-expanded { height: 82vh; height: 82dvh; }
+.panel.sheet-dragging { transition: none; }
+.sheet-grip {
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  cursor: ns-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sheet-grip::before {
+  content: "";
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: #789094;
+}
+.sheet-actions { display: flex; gap: 6px; align-items: center; }
+.sheet-actions a { padding-inline: 8px; }
+@media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
 header, .basis, .tabs, form { display: flex; align-items: center; gap: 8px; }
 header { justify-content: space-between; padding: 5px 12px; border-bottom: 1px solid #dce5e6; }
-.body { overflow: auto; overscroll-behavior: contain; padding: 10px 12px; display: grid; gap: 8px; }
+.body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px; display: grid; gap: 8px; }
 .has-selection .body { display: block; }
 .has-selection .body > * { margin-block: 0 8px; }
 .has-selection .body-title { font-size: 1em; }

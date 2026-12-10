@@ -39,7 +39,8 @@
   let schedule;
   let workplace;
   let uiRoot;
-  let stationById = new Map();
+  let baseStationIndex;
+  let filteredStationIndex;
   let timetableStops = new Map();
   let recentTrip;
   let selectedEntry = null;
@@ -116,23 +117,40 @@
     workplace = next;
     timetableStops = new Map(["출근", "퇴근"].flatMap((dir) => model.stopsFor(schedule.routes, workplace, dir))
       .map((station) => [station.id, station]));
-    let stations = (sourceMaster?.stations || []).filter((station) =>
-      (station.workplace || sourceMaster.meta?.workplace || "천안") === workplace);
-    if (sourceMaster?.mobile_commute?.routes?.length) {
-      stations = [...timetableStops.values()].filter((station) => station.point).map((station) => ({
-        ...station, ...station.point,
-        work_types: [...new Set(station.trips.map(({ trip }) => trip.work_type))],
-        route_count: station.trips.length,
-        routes: station.trips.map(stationRoute),
-      }));
-      const radius = sourceMaster.meta?.pairing_radius_m ?? 300;
-      for (const station of stations) {
-        station.has_roundtrip_pair = !station.is_destination && stations.some((other) => !other.is_destination && other.direction !== station.direction
-          && engine.haversineM(station.lat, station.lng, other.lat, other.lng) <= radius);
-      }
-    }
+    const stations = sourceMaster?.mobile_commute?.routes?.length
+      ? locatedTimetableStations([...timetableStops.values()])
+      : (sourceMaster?.stations || []).filter((station) =>
+        (station.workplace || sourceMaster.meta?.workplace || "천안") === workplace);
     masterData = { ...sourceMaster, stations };
-    stationById = new Map(stations.map((station) => [station.id, station]));
+    baseStationIndex = new Map(stations.map((station) => [station.id, station]));
+    filteredStationIndex = null;
+  }
+
+  function locatedTimetableStations(timetable) {
+    const stations = timetable.filter((station) => model.hasCoordinates(station.point)).map((station) => ({
+      ...station, ...station.point,
+      work_types: [...new Set(station.trips.map(({ trip }) => trip.work_type))],
+      route_count: station.trips.length,
+      routes: station.trips.map(stationRoute),
+    }));
+    const radius = sourceMaster.meta?.pairing_radius_m ?? 300;
+    for (const station of stations) {
+      station.has_roundtrip_pair = !station.is_destination && stations.some((other) => !other.is_destination
+        && other.direction !== station.direction && engine.haversineM(station.lat, station.lng, other.lat, other.lng) <= radius);
+    }
+    return stations;
+  }
+
+  function stationIndex() {
+    if (!sourceMaster?.mobile_commute?.routes?.length || (!timeRange && currentWorkType === "ALL")) {
+      return baseStationIndex;
+    }
+    const key = JSON.stringify([currentWorkType, timeRange]);
+    if (filteredStationIndex?.key !== key) {
+      const stations = locatedTimetableStations(model.filterStops([...timetableStops.values()], currentWorkType, timeRange));
+      filteredStationIndex = { key, byId: new Map(stations.map((station) => [station.id, station])) };
+    }
+    return filteredStationIndex.byId;
   }
 
   function stationRoute({ trip, stop }) {
@@ -406,11 +424,14 @@
     const htmlParts = [];
     let count = 0;
 
-    for (const st of masterData.stations) {
-      const stopOnRoute = geometry.markers.get(st.id);
+    const index = stationIndex();
+    for (const original of masterData.stations) {
+      const stopOnRoute = geometry.markers.get(original.id);
       const routeStop = stopOnRoute && model.matchesStopTime(stopOnRoute, timeRange) ? stopOnRoute : null;
+      const filtered = index.get(original.id);
+      const st = filtered || original;
       if (st.is_destination && !routeStop) continue;
-      if (!routeStop && !stationMatchesFilter(st)) continue;
+      if (!routeStop && (!filtered || !stationMatchesFilter(st))) continue;
       points.push(routeStop?.point || st);
       count += 1;
 
@@ -501,43 +522,6 @@
         );
       } catch (_) {}
     });
-  }
-
-  function attachSheetSwipeDrag(panel, dragZone) {
-    let dragging = false;
-    let startY = 0;
-    let deltaY = 0;
-
-    dragZone.addEventListener("touchstart", (e) => {
-      if (!isMobileViewport() || e.target.closest("button")) return;
-      dragging = true;
-      startY = e.touches[0].clientY;
-      deltaY = 0;
-      panel.style.transition = "none";
-    }, { passive: true });
-
-    dragZone.addEventListener("touchmove", (e) => {
-      if (!dragging) return;
-      deltaY = e.touches[0].clientY - startY;
-      const visualOffset = Math.max(-40, deltaY);
-      panel.style.transform = `translateY(${visualOffset}px)`;
-      if (Math.abs(deltaY) > 6) e.preventDefault();
-    }, { passive: false });
-
-    dragZone.addEventListener("touchend", () => {
-      if (!dragging) return;
-      dragging = false;
-      panel.style.transition = "";
-      panel.style.transform = "";
-
-      if (deltaY > 110) {
-        setMobileSheetState("closed");
-      } else if (deltaY > 45) {
-        setMobileSheetState(mobileSheetState === "full" ? "half" : "closed");
-      } else if (deltaY < -45) {
-        setMobileSheetState("full");
-      }
-    }, { passive: true });
   }
 
   function setMobileSheetState(next) {
@@ -678,7 +662,7 @@
     panel.id = PANEL_ID;
     panel.innerHTML = `
       <div class="ssh-drag-zone">
-        <div class="ssh-mobile-handle" aria-hidden="true"><span></span></div>
+        <button type="button" class="ssh-mobile-handle" aria-label="패널 높이 조절"><span></span></button>
         <div class="ssh-header" title="드래그해서 위치를 옮기거나 아래로 내려 접을 수 있습니다">
           <span class="ssh-title">🚌 사내 통근버스</span>
           <div class="ssh-header-actions">
@@ -779,9 +763,13 @@
       refreshOrigin.focus();
     });
 
-    const dragZone = panel.querySelector(".ssh-drag-zone");
+    const grip = panel.querySelector(".ssh-mobile-handle");
     makeDesktopDraggable(panel, panel.querySelector(".ssh-header"));
-    attachSheetSwipeDrag(panel, dragZone);
+    model.bindSheetSwipe(grip, panel, (direction) => {
+      setMobileSheetState(direction === "up" ? "full" : mobileSheetState === "full" ? "half" : "closed");
+    });
+    grip.addEventListener("click", () => setMobileSheetState(mobileSheetState === "full" ? "half" : "full"));
+    panel.querySelector(".ssh-context").append(model.feedbackLink());
 
     renderWorkplaceContext();
     areasWrap.addEventListener("click", (e) => {
@@ -891,7 +879,7 @@
     const pairChip = panel.querySelector(".ssh-pair-chip");
     pairChip.addEventListener("click", () => {
       pairOnly = !pairOnly;
-      if (pairOnly && selectedStationId && !stationById.get(selectedStationId)?.has_roundtrip_pair) selectStation(null);
+      if (pairOnly && selectedStationId && !stationIndex().get(selectedStationId)?.has_roundtrip_pair) selectStation(null);
       pairChip.setAttribute("aria-pressed", String(pairOnly));
       pairChip.classList.toggle("active", pairOnly);
       lastCoordKey = "";
@@ -942,7 +930,9 @@
         if (key && !entry) return;
         selectStation(id, entry, stationButton);
         if (selectedEntry && stationButton.closest(".ssh-selectable-card")) {
-          model.centerMap(liveCamera, selectedEntry.stop.point || timetableStops.get(id)?.point);
+          const station = timetableStops.get(id);
+          const representative = model.filterStops([station], currentWorkType, timeRange)[0];
+          model.centerMap(liveCamera, representative?.point);
         }
         refreshView();
         panel.querySelector(".ssh-selected-title")?.focus({ preventScroll: true });
@@ -986,8 +976,10 @@
       : `<span class="ssh-badge warn">왕복 미확인</span>`;
 
     const distLabel = originCoords && Number.isFinite(st.distance_m)
-      ? `직선 ${st.distance_m >= 1000 ? `${(st.distance_m / 1000).toFixed(1)}km` : `${st.distance_m}m`} · 도보 약 ${st.walk_min}분`
+      ? `직선 ${st.distance_m >= 1000 ? `${(st.distance_m / 1000).toFixed(1)}km` : `${st.distance_m}m`} · 도보 추정 약 ${st.walk_min}분`
       : `${st.direction} 정류장`;
+    const point = st.point || { lat: st.lat, lng: st.lng };
+    const position = model.locationLabel({ ...st, point }, st.direction === "출근" ? "승차" : "하차");
 
     return `
       <div class="ssh-card ssh-selectable-card" data-select-station="${escapeHtml(st.id)}">
@@ -1000,6 +992,7 @@
           ${pairBadge}
           <span class="ssh-badge neutral">${allRoutes.length}회</span>
         </div>
+        <div>${escapeHtml(position)}</div>
         <div class="ssh-routes">${routeHtml}${moreBtn}</div>
       </div>
     `;
@@ -1007,6 +1000,10 @@
 
   function renderSelectedStation(station) {
     const { trip, stop } = selectedEntry;
+    const action = stop.is_destination ? "사업장 도착" : trip.direction === "퇴근" ? "하차" : "승차";
+    const [representative] = model.filterStops([station], currentWorkType, timeRange);
+    const positionDetails = (point, summary) => `<details><summary>${escapeHtml(summary)}</summary>
+      <p>위도 ${point.lat.toFixed(6)} · 경도 ${point.lng.toFixed(6)}</p></details>`;
     const connection = model.routeConnectionMessage(geometry, stop.order);
     const ordered = model.orderedEntries(station, currentWorkType, timeRange);
     const options = ordered.length > 1 ? ordered.map((option) => {
@@ -1029,11 +1026,12 @@
         <strong class="ssh-stop-time">${escapeHtml(model.timeLabel(trip.direction, trip, stop))}</strong>
         <div>${escapeHtml(schedule.service_day || "평일")} 시간표 기준 · ${escapeHtml(model.departureLabel(trip))}</div>
         ${options ? `<label class="ssh-trip-picker">출발시간 선택<select>${options}</select></label>` : `<div>${escapeHtml(trip.name)}</div>`}
-        ${station.point_accuracy === "route_map_estimate" ? "<div>노선 지도 기준 추정 위치</div>" : ""}
+        <div>${escapeHtml(model.locationLabel(stop, action))}</div>
         ${connection ? `<p class="ssh-route-status">${escapeHtml(connection)}</p>` : ""}
         ${geometry.segments.length ? `<details><summary>정류장 연결선</summary><p>${escapeHtml(model.routeHelp)}</p></details>` : ""}
-        ${station.point ? `<details><summary>${station.is_destination ? "사업장 도착" : trip.direction === "퇴근" ? "하차" : "승차"} 위치</summary><p>위도 ${station.point.lat.toFixed(6)} · 경도 ${station.point.lng.toFixed(6)}</p></details>`
-          : `<div>${trip.direction === "퇴근" ? "하차" : "승차"} 위치 미확인</div>`}
+        ${model.hasCoordinates(stop.point) ? positionDetails(stop.point, `${action} 위치`) : ""}
+        ${representative && model.hasDifferentRepresentative(representative, stop)
+          ? positionDetails(representative.point, `목록 기준 위치 · ${model.locationLabel(representative, action)}`) : ""}
         <details><summary>노선 전체 정류장</summary><ol>${itinerary}</ol></details>
       </div>`;
   }
@@ -1099,22 +1097,28 @@
         locEl.textContent = origin?.title || "통근버스 시간표";
         context.firstElementChild.textContent = `${workplace} · ${pickedSt.direction} · ${engine.formatWorkType(selectedEntry.trip.work_type)}`;
         secEl.innerHTML = renderSelectedStation(pickedSt);
+        secEl.querySelector(".ssh-station-detail").append(model.uvisVerification(selectedEntry, schedule.service_day));
       }
       return;
     }
     context.firstElementChild.textContent = "조회 조건";
     if (searchText) {
-      const searchKey = JSON.stringify(["search", searchText, workplace, currentWorkType, pairOnly]);
+      const searchKey = JSON.stringify(["search", searchText, workplace, currentWorkType, pairOnly, filterDirection, timeRange]);
       if (lastCoordKey === searchKey) return;
       lastCoordKey = searchKey;
       locEl.textContent = origin?.title || "통근버스 시간표";
       crossEl.replaceChildren();
       risksEl.replaceChildren();
+      const index = stationIndex();
       const candidates = model.filterStops([...timetableStops.values()], currentWorkType, timeRange)
         .filter((station) => (!filterDirection || station.direction === filterDirection)
-          && (!pairOnly || stationById.get(station.id)?.has_roundtrip_pair));
+          && (!pairOnly || index.get(station.id)?.has_roundtrip_pair));
       const results = model.search(candidates, searchText);
-      const list = results.map((station) => `<li><button type="button" data-select-station="${escapeHtml(station.id)}">${escapeHtml(station.name)} · ${escapeHtml(station.direction)}</button></li>`).join("");
+      const list = results.map((station) => {
+        const action = station.direction === "출근" ? "승차" : "하차";
+        return `<li><button type="button" data-select-station="${escapeHtml(station.id)}">${escapeHtml(station.name)} · ${escapeHtml(station.direction)}</button>
+          <span>${escapeHtml(model.locationLabel(station, action))}</span></li>`;
+      }).join("");
       const conditions = `${workplace} · ${currentWorkType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(currentWorkType)}${pairOnly ? " · 왕복" : ""}`;
       secEl.innerHTML = `<h2 class="ssh-search-title" tabindex="-1">“${escapeHtml(searchText)}” 검색 결과 ${results.length}건</h2>
         <button type="button" class="ssh-clear-search">주변 TOP 3 보기</button>
@@ -1131,7 +1135,7 @@
         : window.ShuttleEngine.buildNaverLandUrl(36.8151, 127.1139, 16);
       crossEl.innerHTML = `<a class="ssh-cross-btn" href="${jumpLand}">🏠 천안 부동산</a>`;
       risksEl.replaceChildren();
-      secEl.innerHTML = `<button type="button" class="ssh-edit-search">정류장 이름 검색</button>`;
+      secEl.innerHTML = `<p>${escapeHtml(model.recommendationScope)}</p><button type="button" class="ssh-edit-search">정류장 이름 검색</button>`;
       updateMobilePillSummary(null, null, null);
       return;
     }
@@ -1144,7 +1148,11 @@
     crossEl.replaceChildren();
 
     const scoped = Boolean(timeRange || filterDirection);
-    const matches = scoped ? {
+    const hasMobileTimetable = sourceMaster?.mobile_commute?.routes?.length;
+    const matches = hasMobileTimetable && (scoped || currentWorkType !== "ALL") ? {
+      ...masterData,
+      stations: [...stationIndex().values()].filter((station) => !filterDirection || station.direction === filterDirection),
+    } : scoped ? {
       ...masterData,
       stations: masterData.stations.filter(stationMatchesFilter).map((station) => {
         const routes = model.orderedEntries(timetableStops.get(station.id), currentWorkType, timeRange).map(stationRoute);
@@ -1200,13 +1208,14 @@
     const offSection = `
       <div class="ssh-sec-title off">🔴 퇴근 정류장 TOP 3</div>
       ${offHtml}`;
-    secEl.innerHTML = `${filterDirection === "퇴근" ? "" : goSection}${filterDirection === "출근" ? "" : offSection}`;
+    secEl.innerHTML = `<p>${escapeHtml(model.recommendationScope)}</p>${filterDirection === "퇴근" ? "" : goSection}${filterDirection === "출근" ? "" : offSection}`;
   }
 
   function renderEmptyDirection(direction, origin) {
+    const index = stationIndex();
     const candidates = [...timetableStops.values()].filter((station) => station.direction === direction
       && model.orderedEntries(station, currentWorkType).length
-      && (!pairOnly || stationById.get(station.id)?.has_roundtrip_pair));
+      && (!pairOnly || index.get(station.id)?.has_roundtrip_pair));
     const message = timeRange ? "이 시간대에 3km 안에서 예정시각이 확인된 정류장이 없어요."
       : model.nearbyMessage(candidates, origin);
     return `<div class="ssh-empty">${escapeHtml(message)}

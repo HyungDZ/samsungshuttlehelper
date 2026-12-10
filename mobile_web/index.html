@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>삼성셔틀헬퍼</title>
+  <link rel="stylesheet" href="/web.css">
+  <script defer src="/timetable.js"></script>
+</head>
+<body>
+  <main>
+    <h1>삼성셔틀헬퍼</h1>
+    <section aria-labelledby="data-title">
+      <h2 id="data-title">시간표 불러오기</h2>
+      <label for="data-file">파일 앱의 shuttle_master.json 선택</label>
+      <input type="file" id="data-file" accept=".json,application/json" aria-describedby="data-status">
+      <p id="data-status" role="status">선택한 파일은 이 브라우저에서만 읽습니다.</p>
+    </section>
+    <section aria-labelledby="origin-title" id="origin-section" hidden>
+      <h2 id="origin-title">가까운 정류장 찾기</h2>
+      <form id="origin-form">
+        <label for="origin">위도, 경도 또는 좌표가 포함된 네이버 웹 링크</label>
+        <input id="origin" type="text" autocapitalize="off" spellcheck="false" aria-describedby="origin-status" required>
+        <button type="submit">이 위치에서 조회</button>
+      </form>
+      <p id="origin-status" role="status"></p>
+    </section>
+    <footer><a id="feedback">개발자에게 개선 요청</a></footer>
+  </main>
+</body>
+</html>

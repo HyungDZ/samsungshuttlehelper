@@ -27,3 +27,11 @@
 !/tests/test_collector.py
 !/tests/test_extension.py
 !/tests/naver_camera.js
+!/tests/test_mobile_web.py
+!/tests/sheet_swipe.js
+
+!/mobile_web/
+/mobile_web/*
+!/mobile_web/index.html
+!/mobile_web/web.css
+!/mobile_web/web.js

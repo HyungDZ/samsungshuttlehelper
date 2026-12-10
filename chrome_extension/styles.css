@@ -36,9 +36,13 @@
 .ssh-mobile-handle {
   display: none;
   width: 100%;
-  padding: 7px 0 2px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   text-align: center;
   cursor: ns-resize;
+  touch-action: none;
 }
 
 .ssh-mobile-handle span {
@@ -114,8 +118,11 @@
 }
 
 #samsung-shuttle-helper-panel.ssh-mobile-mode.ssh-mobile-open {
-  transform: translateY(0);
+  transform: translateY(var(--sheet-drag-y, 0px));
 }
+
+#samsung-shuttle-helper-panel.ssh-mobile-mode.sheet-dragging { transition: none; }
+.shuttle-feedback { display: inline-block; padding: 8px 0; color: #0b57d0; }
 
 #samsung-shuttle-helper-panel.ssh-mobile-mode.ssh-mobile-full {
   height: 82vh;
@@ -328,6 +335,16 @@
 .ssh-stop-search { display: flex; gap: 6px; margin: 8px 0; }
 .ssh-stop-search input { flex: 1; min-width: 0; }
 .ssh-station-detail { display: grid; gap: 6px; }
+.ssh-station-detail .uvis-app-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #e5f4ed;
+  color: #124d36;
+  font-weight: 700;
+}
 .ssh-stop-time { font-size: 1.15em; }
 .ssh-trip-picker {
   display: grid;

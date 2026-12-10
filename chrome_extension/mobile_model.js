@@ -4,14 +4,23 @@
   const time = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : "";
   const hasCoordinates = (point) => point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
     && Math.abs(point.lat) < 85 && Math.abs(point.lng) <= 180;
+  const hasRoadsideEvidence = (stop) => stop.point_accuracy === "roadside_verified"
+    && typeof stop.point_evidence === "string" && Boolean(stop.point_evidence.trim());
 
   function locationLabel(stop, action) {
     if (!hasCoordinates(stop.point)) return `${action} 위치 미확인`;
-    if (stop.point_accuracy === "roadside_verified" && typeof stop.point_evidence === "string"
-        && stop.point_evidence.trim()) return "도로변 위치 확인됨";
+    if (hasRoadsideEvidence(stop)) return "도로변 위치 확인됨";
     if (stop.point_accuracy === "route_map_estimate") return "지도 기준 추정 위치";
     return "좌표 출처 미확인";
   }
+
+  function hasDifferentRepresentative(station, stop) {
+    return hasCoordinates(station.point) && (station.point.lat !== stop.point?.lat
+      || station.point.lng !== stop.point?.lng || station.point_accuracy !== stop.point_accuracy
+      || station.point_evidence !== stop.point_evidence);
+  }
+
+  const recommendationScope = "거리 추천은 좌표가 있는 정류장만 직선거리로 비교해요. 좌표가 없는 정류장도 시간표에서 검색할 수 있어요.";
 
   function scheduleFor(master) {
     const service_day_notices = master?.service_day_notices;
@@ -46,13 +55,21 @@
         }).sort((a, b) => a.order - b.order),
       };
     });
-    return { service_day: "평일", service_day_notices, routes };
+    return { service_day: "평일", routes };
   }
 
   function groupStopLocations(schedule) {
     const groups = new Map();
     const ids = new Map();
     const scope = (trip, stop) => JSON.stringify([trip.workplace, trip.direction, stop.id]);
+    const runsById = new Map();
+    for (const trip of schedule.routes) {
+      for (const stop of trip.stops) {
+        const id = scope(trip, stop);
+        if (!runsById.has(id)) runsById.set(id, new Set());
+        runsById.get(id).add(trip.id);
+      }
+    }
     for (const trip of schedule.routes) {
       for (const stop of trip.stops) {
         const name = normalize(stop.name);
@@ -63,10 +80,16 @@
         if (!groups.has(key)) groups.set(key, []);
         const locations = groups.get(key);
         const { lat, lng } = stop.point;
-        // Route-scoped UVIS estimates can differ by a few metres for the same stop.
-        const same = locations.find((other) => global.ShuttleEngine.haversineM(lat, lng, other.point.lat, other.point.lng) <= 15);
-        if (!same) locations.push(stop);
-        ids.set(id, (same || stop).id);
+        const runs = runsById.get(id);
+        // Keep the timetable display grouping while preserving distinct occurrences in one run.
+        const same = locations.find(({ representative, runIds }) =>
+          ![...runs].some((run) => runIds.has(run)) &&
+          global.ShuttleEngine.haversineM(lat, lng, representative.point.lat, representative.point.lng) <= 15 &&
+          !(hasDifferentRepresentative(representative, stop) &&
+            (hasRoadsideEvidence(representative) || hasRoadsideEvidence(stop))));
+        if (same) for (const run of runs) same.runIds.add(run);
+        else locations.push({ representative: stop, runIds: new Set(runs) });
+        ids.set(id, (same?.representative || stop).id);
       }
     }
     return { ...schedule, routes: schedule.routes.map((trip) => ({
@@ -98,9 +121,11 @@
 
   function nearby(stops, origin, distance) {
     if (!origin) return [];
-    return stops.filter((stop) => !stop.is_destination && hasCoordinates(stop.point)).map((stop) => ({
-      ...stop, distance: Math.round(distance(origin.lat, origin.lng, stop.point.lat, stop.point.lng)),
-    })).filter((stop) => stop.distance <= 3000).sort((a, b) => a.distance - b.distance);
+    return stops.filter((stop) => !stop.is_destination && hasCoordinates(stop.point))
+      .map((stop) => ({ stop, meters: distance(origin.lat, origin.lng, stop.point.lat, stop.point.lng) }))
+      .filter(({ meters }) => meters <= 3000)
+      .sort((a, b) => a.meters - b.meters)
+      .map(({ stop, meters }) => ({ ...stop, distance: Math.round(meters) }));
   }
 
   function nearbyMessage(stops, origin) {
@@ -121,6 +146,61 @@
     const notice = schedule?.service_day_notices?.[workplace];
     if (typeof notice === "string" && notice.trim()) return notice;
     return "운행: 평일 기준";
+  }
+
+  function bindSheetSwipe(handle, panel, settle) {
+    let gesture;
+    let ignoreClick = false;
+
+    handle.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      ignoreClick = false;
+      gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+      handle.setPointerCapture(event.pointerId);
+    });
+
+    handle.addEventListener("pointermove", (event) => {
+      if (gesture?.id !== event.pointerId) return;
+      const dy = event.clientY - gesture.y;
+      if (!gesture.dragging) {
+        const dx = event.clientX - gesture.x;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        ignoreClick = true;
+        if (Math.abs(dx) > Math.abs(dy)) { gesture = null; return; }
+        gesture.dragging = true;
+        panel.classList.add("sheet-dragging");
+      }
+      panel.style.setProperty("--sheet-drag-y", `${Math.max(-28, dy)}px`);
+    });
+
+    function finish(event) {
+      if (gesture?.id !== event.pointerId) return;
+      const dy = event.clientY - gesture.y;
+      const vertical = Math.abs(dy) >= Math.abs(event.clientX - gesture.x);
+      const swipe = event.type === "pointerup" && (gesture.dragging || vertical) && Math.abs(dy) >= 36;
+      gesture = null;
+      panel.classList.remove("sheet-dragging");
+      panel.style.removeProperty("--sheet-drag-y");
+      if (swipe) {
+        ignoreClick = true;
+        settle(dy > 0 ? "down" : "up");
+      }
+    }
+
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(type, finish);
+    handle.addEventListener("click", (event) => {
+      if (!ignoreClick || event.detail === 0) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
+
+  function feedbackLink() {
+    const link = document.createElement("a");
+    link.href = "mailto:sidiv@naver.com?subject=Samsung%20Shuttle%20Helper%20%EA%B0%9C%EC%84%A0%20%EC%9A%94%EC%B2%AD";
+    link.textContent = "개선 요청";
+    link.className = "shuttle-feedback";
+    return link;
   }
 
   function routeCatalog(routes, workplace, { range, direction: onlyDirection, workType = "ALL" } = {}) {
@@ -296,7 +376,8 @@
     if (boarding) return `${boarding} ${direction === "퇴근" ? "사업장" : "기점"} 탑승 예정`;
     if (stop.is_destination && eta) return `${eta} 사업장 도착 예정`;
     if (direction === "셔틀" && eta) return `${eta} 정류장 도착 예정`;
-    return eta ? `${eta} ${direction === "퇴근" ? "하차" : "승차"} 예정` : "정류장 도착시각 미확인";
+    if (eta) return `${eta} ${direction === "퇴근" ? "하차" : "승차"} 예정`;
+    return direction === "퇴근" ? "하차 시각 미제공" : "정류장 도착시각 미확인";
   }
 
   function departureLabel(trip) {
@@ -421,11 +502,89 @@
     }
   }
 
-  const model = { scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, timeLabel, departureLabel, departureOption, orderedEntries,
+  function uvisVerification(entry, serviceDay, manualOnly = false) {
+    const { trip, stop } = entry;
+    const day = serviceDay || "평일";
+    const guide = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "UVIS BUS에서 확인";
+    const reference = document.createElement("p");
+    reference.textContent = `${trip.workplace} · ${trip.direction} · ${day} · ${trip.name} · 기점 출발 ${time(trip.departure) || "미확인"} · ${stop.order}번 ${stop.name} · ${timeLabel(trip.direction, trip, stop)}`;
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = "연결된 기기에서 정류장 목록 열기";
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    const manual = document.createElement("p");
+    manual.textContent = "기기에서 직접 확인할 때는 UVIS BUS의 방향별 노선 검색에서 사업장·노선명으로 검색한 뒤, 기점 출발 시각이 같은 회차의 ‘노선보기 → 정류장목록’을 여세요.";
+    if (manualOnly) {
+      summary.textContent = "UVIS 대조 기준";
+      guide.append(summary, reference, manual);
+      return guide;
+    }
+    if (day !== "평일" || !time(trip.departure) || !Number.isInteger(stop.order) || stop.order < 1) {
+      action.disabled = true;
+      status.textContent = "이 회차의 날짜 구분, 출발 시각 또는 정류장 순번을 확인해 주세요.";
+    }
+    action.addEventListener("click", async (event) => {
+      if (!event.isTrusted || action.disabled) return;
+      action.disabled = true;
+      status.textContent = "연결된 기기에서 UVIS BUS를 확인 중이에요.";
+      let result;
+      try {
+        result = await chrome.runtime.sendMessage({ type: "shuttle-open-uvis", selection: {
+          workplace: trip.workplace, direction: trip.direction, serviceDay: day,
+          route: trip.name, departure: time(trip.departure), stop: stop.name,
+          order: stop.order,
+        } });
+      } catch (_) {
+        result = { status: "bridgeUnavailable" };
+      }
+      status.textContent = uvisResultLabel(result, stopTime(stop));
+      action.disabled = false;
+    });
+    const android = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === "Android"
+      || (/^Linux arm/i.test(navigator.platform) && navigator.maxTouchPoints > 0);
+    if (android) {
+      const section = document.createElement("div");
+      const launch = document.createElement("a");
+      launch.href = "intent://open#Intent;scheme=samsungshuttle-uvis;package=local.samsungshuttle.uvislauncher;end";
+      launch.className = "uvis-app-link";
+      launch.textContent = summary.textContent;
+      launch.addEventListener("click", () => { guide.open = true; });
+      summary.textContent = "UVIS 대조 기준";
+      guide.append(summary, reference, manual);
+      section.append(launch, guide);
+      return section;
+    }
+    guide.append(summary, reference, action, status, manual);
+    return guide;
+  }
+
+  function uvisResultLabel(result, localTime) {
+    if (result?.status === "opened") {
+      const shown = time(result.appTime);
+      if (!shown) return "해당 회차와 정류장 행을 열었어요. UVIS에 표시되는 시각은 기기에서 확인해 주세요.";
+      const different = localTime && localTime !== shown ? ` · 확장 ${localTime}과 다름` : "";
+      return `해당 회차와 정류장 행을 열었어요. UVIS 화면 표시 ${shown}${different}. 반복된 기점 출발 시각일 수 있으니 정류장목록에서 확인해 주세요.`;
+    }
+    return ({
+      bridgeUnavailable: "Windows Chrome 또는 Edge에 UVIS 연결 도구를 등록한 뒤 USB 기기를 연결해 주세요. 아래 기준으로 앱에서 직접 확인할 수도 있어요.",
+      noDevice: "USB 디버깅이 허용된 Android 기기 한 대를 연결해 주세요.",
+      loginRequired: "기기의 UVIS BUS에서 로그인이 필요해요. 직접 로그인한 뒤 다시 눌러 주세요.",
+      routeNotFound: "선택한 노선·기점 출발 시각과 일치하는 회차를 찾지 못했어요. 기기의 검색 결과를 확인해 주세요.",
+      ambiguousRoute: "같은 노선과 출발 시각의 회차가 여러 개예요. 기기에서 확인할 회차를 선택해 주세요.",
+      stopNotFound: "회차의 정류장목록을 열었어요. 이름과 순번이 일치하는 행을 확인하지 못했으니 목록을 직접 대조해 주세요.",
+      busy: "다른 UVIS 확인이 진행 중이에요.",
+    })[result?.status] || "UVIS에서 현재 화면을 확인하고 아래 기준으로 해당 회차를 찾아 주세요.";
+  }
+
+  const model = { scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe, feedbackLink,
+    timeLabel, departureLabel, departureOption, orderedEntries,
     matchesWorkType, entryKey, chooseEntry, preference, centerMap, itineraryLabel, stopTime,
     matchesStopTime, filterStops, timeRangeControl,
     routeCatalog, routeGeometry, routeConnectionMessage, drawRoute, readCamera, readPropertyOrigin, time,
-    hasCoordinates, locationLabel };
+    hasCoordinates, locationLabel, hasDifferentRepresentative, recommendationScope, uvisVerification };
   if (typeof module === "object" && module.exports) module.exports = model;
   else global.ShuttleMobileModel = model;
 })(globalThis);
