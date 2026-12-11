@@ -1,6 +1,6 @@
 (() => {
   const categories = ["지도·노선 표시", "정류장·시간표 정보", "검색·필터", "설치·실행", "화면 조작", "기타"];
-  const endpoint = "https://formsubmit.co/ajax/sidiv@naver.com";
+  const endpoint = "https://formspree.io/f/xkjbjvol";
   const maxLength = 1500;
 
   async function deliver(category, value) {
@@ -14,16 +14,14 @@
         referrerPolicy: "no-referrer",
         signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
-          _subject: `[삼성셔틀헬퍼] ${category}`,
-          _template: "table",
-          _url: "https://github.com/HyungDZ/samsungshuttlehelper",
-          "불편 유형": category,
-          "의견": comment,
+          subject: `[삼성셔틀헬퍼] ${category}`,
+          category,
+          message: comment,
         }),
       });
       if (!response.ok) return "failed";
       const result = await response.json();
-      if (result.success === true || result.success === "true") return "sent";
+      if (result.ok === true) return "sent";
       return "failed";
     } catch (_) {
       return "failed";
@@ -69,7 +67,7 @@
         <select id="ssh-feedback-category" required autofocus><option value="">유형을 선택하세요</option></select>
         <label for="ssh-feedback-comment">불편한 점</label>
         <textarea id="ssh-feedback-comment" rows="4" maxlength="${maxLength}" required></textarea>
-        <p>선택한 유형과 작성한 내용은 FormSubmit을 통해 개발자에게 메일로 전달됩니다.</p>
+        <p>선택한 유형과 작성한 내용은 Formspree를 통해 개발자에게 메일로 전달됩니다.</p>
         <p role="status"></p>
         <div class="ssh-feedback-actions">
           <button type="button">닫기</button><button type="submit">보내기</button>

@@ -38,7 +38,7 @@ def test_mobile_server_only_serves_the_web_ui():
     assert b'viewport-fit=cover' in body
     assert b'type="file"' in body
     assert "default-src 'none'" in headers["Content-Security-Policy"]
-    assert "connect-src 'self' https://formsubmit.co" in headers["Content-Security-Policy"]
+    assert "connect-src 'self' https://formspree.io" in headers["Content-Security-Policy"]
     assert request("GET", "/assets/mobile.css")[0] == 200
     assert request("HEAD", "/timetable.js")[2] == b""
     browser_scripts = request("GET", "/timetable.js")[2]
@@ -66,15 +66,17 @@ require(process.argv[1]);
 let requests = 0;
 global.fetch = async (url, options) => {
     requests++;
-    assert.equal(new URL(url).origin, "https://formsubmit.co");
+    assert.equal(url, "https://formspree.io/f/xkjbjvol");
     assert.equal(options.method, "POST");
     assert.equal(options.credentials, "omit");
     assert.equal(options.referrerPolicy, "no-referrer");
     const payload = JSON.parse(options.body);
-    assert.equal(payload["불편 유형"], "지도·노선 표시");
-    assert.equal(payload["의견"], "노선 이동이 늦어요.");
-    assert.deepEqual(Object.keys(payload).sort(), ["_subject", "_template", "_url", "불편 유형", "의견"]);
-    return { ok: true, json: async () => ({ success: "true" }) };
+    assert.deepEqual(payload, {
+        subject: "[삼성셔틀헬퍼] 지도·노선 표시",
+        category: "지도·노선 표시",
+        message: "노선 이동이 늦어요.",
+    });
+    return { ok: true, json: async () => ({ ok: true, next: "/thanks" }) };
 };
 (async () => {
     const feedback = global.ShuttleFeedback;
@@ -85,6 +87,8 @@ global.fetch = async (url, options) => {
     assert.equal(await feedback.deliver("지도·노선 표시", " 노선 이동이 늦어요. "), "sent");
     assert.equal(requests, 1);
     global.fetch = async () => ({ ok: false });
+    assert.equal(await feedback.deliver("기타", "내용"), "failed");
+    global.fetch = async () => ({ ok: true, json: async () => ({ ok: false }) });
     assert.equal(await feedback.deliver("기타", "내용"), "failed");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """

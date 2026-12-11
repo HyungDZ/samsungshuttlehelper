@@ -47,7 +47,7 @@ class MobileHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-cache, no-transform")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
-                         "style-src 'self' 'unsafe-inline'; connect-src 'self' https://formsubmit.co; "
+                         "style-src 'self' 'unsafe-inline'; connect-src 'self' https://formspree.io; "
                          "form-action 'none'; base-uri 'none'")
         self.end_headers()
         if include_body:

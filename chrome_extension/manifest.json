@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Samsung Shuttle Helper",
-  "version": "1.7.61",
+  "version": "1.7.62",
   "description": "네이버 모바일 지도와 부동산에서 사업장별 사내 통근버스 시간표와 정류장 정보를 로컬로 확인합니다.",
   "permissions": [
     "storage",
@@ -13,7 +13,7 @@
     "https://m.land.naver.com/*",
     "https://map.naver.com/*",
     "https://m.map.naver.com/*",
-    "https://formsubmit.co/*"
+    "https://formspree.io/*"
   ],
   "action": {
     "default_popup": "popup.html",
