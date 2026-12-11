@@ -77,7 +77,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
   background: #789094;
 }
 .sheet-actions { display: flex; gap: 6px; align-items: center; }
-.sheet-actions a { padding-inline: 8px; }
+.sheet-actions .shuttle-feedback { padding-inline: 8px; }
 @media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
 header, .basis, .tabs, form { display: flex; align-items: center; gap: 8px; }
 header { justify-content: space-between; padding: 5px 12px; border-bottom: 1px solid #dce5e6; }

@@ -63,6 +63,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   let allNearby = false;
   let collision = null;
   let pinTargets = [];
+  let mapTargets = [];
   let listReturn = null;
   const stopLists = new Map();
   const mapButtons = new Map();
@@ -306,7 +307,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   function render() {
     const header = element("header");
     const actions = element("div", null, "sheet-actions");
-    actions.append(model.feedbackLink(), button(stop ? "접기" : "닫기", close));
+    actions.append(ShuttleFeedback.button(), button(stop ? "접기" : "닫기", close));
     header.append(stop ? button("목록으로", returnToList) : element("strong", "통근버스"), actions);
     launcher.setAttribute("aria-label", stop ? `${stop.name} · ${direction} 상세 펼치기` : launcherLabel);
     const body = element("div", null, "body");
@@ -542,6 +543,21 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   }
 
   function paintPins() {
+    const allStops = new Map((loadState === "ready" ? getStops(direction) : [])
+      .map((station) => [station.id, station]));
+    const routeMarkers = timeRange ? new Map([...geometry.markers].filter(([, row]) =>
+      model.matchesStopTime(row, timeRange))) : geometry.markers;
+    const visible = new Map((isMap ? [...allStops.values()].filter((station) => station.point && !station.is_destination) : pinTargets)
+      .map((station) => [station.id, station]));
+    for (const id of routeMarkers.keys()) if (allStops.has(id)) visible.set(id, allStops.get(id));
+    if (stop?.point) visible.set(stop.id, stop);
+    mapTargets = [...visible.values()].map((target) => ({ target, routeStop: routeMarkers.get(target.id) }))
+      .sort((a, b) => Number(b.target.id === stop?.id) - Number(a.target.id === stop?.id)
+        || Number(Boolean(b.routeStop)) - Number(Boolean(a.routeStop)));
+    drawPins();
+  }
+
+  function drawPins() {
     pins.hidden = !camera || Boolean(root.querySelector(".point-picker"));
     if (pins.hidden) {
       const focused = markers.contains(root.activeElement);
@@ -550,32 +566,26 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     }
     const project = engine.cameraProjection(camera);
     model.drawRoute(routeCanvas, geometry.segments, direction, project, camera.width, camera.height);
-    const allStops = new Map(getStops(direction).map((station) => [station.id, station]));
-    const routeMarkers = timeRange ? new Map([...geometry.markers].filter(([, row]) =>
-      model.matchesStopTime(row, timeRange))) : geometry.markers;
-    const visible = new Map((isMap ? [...allStops.values()].filter((station) => station.point && !station.is_destination) : pinTargets)
-      .map((station) => [station.id, station]));
-    for (const id of routeMarkers.keys()) if (allStops.has(id)) visible.set(id, allStops.get(id));
-    if (stop?.point) visible.set(stop.id, stop);
-    const targets = [...visible.values()].sort((a, b) => Number(b.id === stop?.id) - Number(a.id === stop?.id)
-      || Number(routeMarkers.has(b.id)) - Number(routeMarkers.has(a.id)));
     const groups = [];
-    for (const target of targets) {
-      const routeStop = routeMarkers.get(target.id);
+    for (const { target, routeStop } of mapTargets) {
       const { x, y } = project(routeStop?.point || target.point);
       if (x < 0 || y < 0 || x > camera.width || y > camera.height) continue;
       const group = groups.find((item) => Math.hypot(item.x - x, item.y - y)
-        < (routeStop || item.targets.some(({ id }) => routeMarkers.has(id)) ? 1 : 48));
-      if (group) group.targets.push(target);
-      else groups.push({ x, y, targets: [target] });
+        < (routeStop || item.onRoute ? 1 : 48));
+      if (group) {
+        group.targets.push(target);
+        if (routeStop) group.orders.push(...routeStop.orders);
+        group.onRoute ||= Boolean(routeStop);
+      } else {
+        groups.push({ x, y, targets: [target], orders: [...(routeStop?.orders || [])], onRoute: Boolean(routeStop) });
+      }
     }
     pins.style.left = `${camera.left}px`;
     pins.style.top = `${camera.top}px`;
     pins.style.width = `${camera.width}px`;
     pins.style.height = `${camera.height}px`;
     const present = new Set();
-    for (const { x, y, targets } of groups) {
-      const orders = targets.flatMap(({ id }) => routeMarkers.get(id)?.orders || []);
+    for (const { x, y, targets, orders } of groups) {
       const key = JSON.stringify([workplace, direction, ...targets.map(({ id }) => id)]);
       present.add(key);
       let marker = mapButtons.get(key);
@@ -594,7 +604,8 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       if (marker.firstElementChild.textContent !== label) marker.firstElementChild.textContent = label;
       marker.classList.toggle("selected", targets.some(({ id }) => id === stop?.id));
       marker.classList.toggle("off", direction === "퇴근");
-      marker.setAttribute("aria-label", targets.map((candidate) => candidate.name).join(", "));
+      const accessibleLabel = targets.map((candidate) => candidate.name).join(", ");
+      if (marker.getAttribute("aria-label") !== accessibleLabel) marker.setAttribute("aria-label", accessibleLabel);
       if (marker.getAttribute("aria-description") !== direction) marker.setAttribute("aria-description", direction);
       marker.style.left = `${x}px`;
       marker.style.top = `${y}px`;
@@ -607,12 +618,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     }
   }
 
-  let frame = 0;
   if (!standalone) window.addEventListener("samsung-shuttle-map-camera", (event) => {
+    const wasAvailable = Boolean(camera);
     camera = model.readCamera(event.detail);
-    syncCameraControls();
-    if (!camera) paintPins();
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; paintPins(); });
+    if (Boolean(camera) !== wasAvailable) syncCameraControls();
+    drawPins();
   });
   if (!standalone && !isMap) window.addEventListener("samsung-shuttle-property-origin", (event) => {
     const next = model.readPropertyOrigin(event.detail);

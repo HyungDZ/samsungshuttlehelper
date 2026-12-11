@@ -1,3 +1,5 @@
+importScripts("feedback.js");
+
 let verificationPort;
 
 function openUvis(selection, respond) {
@@ -32,6 +34,11 @@ function openUvis(selection, respond) {
 // Keep the timetable private to the extension and its isolated content scripts.
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (message?.type === "shuttle-feedback") {
+    if (sender.tab && sender.frameId !== 0) return;
+    ShuttleFeedback.deliver(message.category, message.comment).then(respond);
+    return true;
+  }
   if (message?.type === "shuttle-open-uvis") {
     if (!sender.tab || sender.frameId !== 0) return;
     openUvis(message.selection, respond);

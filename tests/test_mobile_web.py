@@ -38,9 +38,11 @@ def test_mobile_server_only_serves_the_web_ui():
     assert b'viewport-fit=cover' in body
     assert b'type="file"' in body
     assert "default-src 'none'" in headers["Content-Security-Policy"]
+    assert "connect-src 'self' https://formsubmit.co" in headers["Content-Security-Policy"]
     assert request("GET", "/assets/mobile.css")[0] == 200
     assert request("HEAD", "/timetable.js")[2] == b""
-    assert b"startShuttleMobile" in request("GET", "/timetable.js")[2]
+    browser_scripts = request("GET", "/timetable.js")[2]
+    assert b"startShuttleMobile" in browser_scripts and b"ShuttleFeedback" in browser_scripts
     for path in ("/data/shuttle_master.json", "/output/shuttle_master.json", "/.git/config",
                  "/assets/../data/shuttle_master.json", "/assets/%2e%2e/data/shuttle_master.json"):
         assert request("GET", path)[0] == 404
@@ -52,3 +54,39 @@ def test_sheet_swipe_tracks_pointer_and_resets_after_cancel():
     if not node:
         pytest.skip("Node.js is needed for the pointer regression test")
     subprocess.run([node, str(ROOT / "tests" / "sheet_swipe.js")], check=True, timeout=10)
+
+
+def test_feedback_sends_only_category_and_comment_as_report_data():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is needed for the feedback delivery test")
+    script = """
+const assert = require("node:assert/strict");
+require(process.argv[1]);
+let requests = 0;
+global.fetch = async (url, options) => {
+    requests++;
+    assert.equal(new URL(url).origin, "https://formsubmit.co");
+    assert.equal(options.method, "POST");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.referrerPolicy, "no-referrer");
+    const payload = JSON.parse(options.body);
+    assert.equal(payload["불편 유형"], "지도·노선 표시");
+    assert.equal(payload["의견"], "노선 이동이 늦어요.");
+    assert.deepEqual(Object.keys(payload).sort(), ["_subject", "_template", "_url", "불편 유형", "의견"]);
+    return { ok: true, json: async () => ({ success: "true" }) };
+};
+(async () => {
+    const feedback = global.ShuttleFeedback;
+    assert.equal(await feedback.deliver("잘못된 유형", "내용"), "invalid");
+    assert.equal(await feedback.deliver("지도·노선 표시", "  "), "invalid");
+    assert.equal(await feedback.deliver("지도·노선 표시", "A".repeat(1501)), "invalid");
+    assert.equal(requests, 0);
+    assert.equal(await feedback.deliver("지도·노선 표시", " 노선 이동이 늦어요. "), "sent");
+    assert.equal(requests, 1);
+    global.fetch = async () => ({ ok: false });
+    assert.equal(await feedback.deliver("기타", "내용"), "failed");
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+    subprocess.run([node, "-e", script, str(ROOT / "chrome_extension" / "feedback.js")],
+                   check=True, timeout=10)

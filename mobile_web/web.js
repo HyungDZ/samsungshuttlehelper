@@ -4,7 +4,7 @@
   const originSection = document.getElementById("origin-section");
   const originInput = document.getElementById("origin");
   const originStatus = document.getElementById("origin-status");
-  document.getElementById("feedback").href = ShuttleMobileModel.feedbackLink().href;
+  document.getElementById("feedback").addEventListener("click", (event) => ShuttleFeedback.open(event.currentTarget));
 
   let controller;
   let master;

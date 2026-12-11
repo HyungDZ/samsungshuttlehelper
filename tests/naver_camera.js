@@ -11,6 +11,8 @@ const requests = {};
 const messages = [];
 const properties = [];
 const frames = [];
+let frameId = 0;
+const runFrame = () => frames.shift().cb();
 const listeners = new Map();
 const rect = { left: 10, top: 70, width: 360, height: 520 };
 const pane = { left: -7010, top: -42920 };
@@ -63,7 +65,11 @@ const ctx = {
   URL, URLSearchParams,
   document: { querySelectorAll: (selector) => selector.includes("application/ld+json") ? metadata
     : selector.startsWith(".mapbox") ? (canvas ? [canvas] : []) : (raster ? [raster] : []) },
-  requestAnimationFrame: (cb) => frames.push(cb),
+  requestAnimationFrame: (cb) => {
+    frames.push({ id: ++frameId, cb });
+    return frameId;
+  },
+  cancelAnimationFrame: (id) => frames.splice(frames.findIndex((frame) => frame.id === id), 1),
   setInterval: (callback) => { connect = callback; },
   CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
   window: { naver: { maps }, addEventListener: (type, cb) => { requests[type] = cb; },
@@ -91,13 +97,24 @@ pane.left += 30;
 listeners.get("center_changed").cb();
 listeners.get("zoom_changed").cb();
 assert.equal(frames.length, 1);
-frames.shift()();
+runFrame();
 assert.equal(messages.at(-1).lat, 36.84);
 assert.equal(messages.at(-1).x, 210);
 closeTo(messages.at(-1).zoom, 16);
+pane.left += 18;
+runFrame();
+assert.equal(messages.at(-1).x, 228, "the overlay missed motion between Naver events");
+const lastMotion = messages.length;
+runFrame();
+runFrame();
+assert.equal(messages.length, lastMotion, "an unchanged camera was published again");
+assert.equal(frames.length, 0, "raster sampling continued after the map settled");
+listeners.get("drag").cb();
+assert.equal(frames.length, 1);
 raster = null;
 connect();
 assert.equal(listeners.size, 0);
+assert.equal(frames.length, 0);
 assert.equal(messages.at(-1), null);
 
 canvas = { ...createElement(), closest: () => container };
@@ -118,7 +135,7 @@ closeTo(messages.at(-1).angle, Math.PI / 2);
 requests[panRequest]({ detail: '{"x":-20,"y":40}' });
 assert.deepEqual(movements.at(-1), new Point(130, 240));
 pitch = 30;
-listeners.get("move")();
+listeners.get("render")();
 assert.equal(messages.at(-1), null);
 requests[panRequest]({ detail: '{"x":-20,"y":40}' });
 assert.equal(movements.length, 2);

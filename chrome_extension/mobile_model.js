@@ -195,14 +195,6 @@
     }, true);
   }
 
-  function feedbackLink() {
-    const link = document.createElement("a");
-    link.href = "mailto:sidiv@naver.com?subject=Samsung%20Shuttle%20Helper%20%EA%B0%9C%EC%84%A0%20%EC%9A%94%EC%B2%AD";
-    link.textContent = "개선 요청";
-    link.className = "shuttle-feedback";
-    return link;
-  }
-
   function routeCatalog(routes, workplace, { range, direction: onlyDirection, workType = "ALL" } = {}) {
     const trips = routes.filter((trip) => trip.workplace === workplace && (!onlyDirection || trip.direction === onlyDirection)
       && (range ? matchesWorkType(trip, workType) && trip.stops.some((stop) => matchesStopTime(stop, range)) : trip.uvis_card));
@@ -579,7 +571,7 @@
     })[result?.status] || "UVIS에서 현재 화면을 확인하고 아래 기준으로 해당 회차를 찾아 주세요.";
   }
 
-  const model = { scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe, feedbackLink,
+  const model = { scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
     timeLabel, departureLabel, departureOption, orderedEntries,
     matchesWorkType, entryKey, chooseEntry, preference, centerMap, itineraryLabel, stopTime,
     matchesStopTime, filterStops, timeRangeControl,

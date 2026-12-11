@@ -16,7 +16,8 @@ ASSETS = {
     "/assets/mobile.css": ("text/css", (EXTENSION / "mobile.css",)),
     "/timetable.js": (
         "text/javascript",
-        (EXTENSION / "shuttle_engine.js", EXTENSION / "mobile_model.js", EXTENSION / "mobile.js", WEB / "web.js"),
+        (EXTENSION / "shuttle_engine.js", EXTENSION / "feedback.js", EXTENSION / "mobile_model.js",
+         EXTENSION / "mobile.js", WEB / "web.js"),
     ),
 }
 
@@ -46,7 +47,8 @@ class MobileHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-cache, no-transform")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; "
-                         "style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'")
+                         "style-src 'self' 'unsafe-inline'; connect-src 'self' https://formsubmit.co; "
+                         "form-action 'none'; base-uri 'none'")
         self.end_headers()
         if include_body:
             self.wfile.write(payload)

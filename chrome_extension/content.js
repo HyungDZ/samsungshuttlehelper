@@ -64,23 +64,21 @@
   let pinCameraKey = "";
   let liveCamera = null;
   let cameraUnavailable = false;
-  let liveFrame = 0;
   let pinLayout = [];
   let pinStage = null;
   let listReturn = null;
   let mapLookupOrigin = null;
 
   function drawMap(camera) {
-    liveFrame = 0;
     if (!camera || !pinStage) return;
     const project = engine.cameraProjection(camera);
+    model.drawRoute(pinStage.firstElementChild, geometry.segments, selectedEntry?.trip.direction,
+      project, camera.width, camera.height);
     for (const { pin, point } of pinLayout) {
       const { x, y } = project(point);
       pin.style.left = `${x}px`;
       pin.style.top = `${y}px`;
     }
-    model.drawRoute(pinStage.firstElementChild, geometry.segments, selectedEntry?.trip.direction,
-      project, camera.width, camera.height);
   }
 
   function receiveLiveCamera(event) {
@@ -88,14 +86,15 @@
     cameraUnavailable = !camera;
     const previous = liveCamera;
     liveCamera = camera;
-    const layoutChanged = !previous || !camera || ["left", "top", "width", "height"]
-      .some((key) => Math.abs(camera[key] - previous[key]) > 0.5);
-    const labelsChanged = previous && camera && (camera.zoom >= 15) !== (previous.zoom >= 15);
-    if (layoutChanged || labelsChanged) {
+    if (!previous || !camera) {
       refreshView();
-    } else if (!liveFrame) {
-      liveFrame = requestAnimationFrame(() => drawMap(liveCamera));
+      return;
     }
+    const layoutChanged = ["left", "top", "width", "height"]
+      .some((key) => Math.abs(camera[key] - previous[key]) > 0.5);
+    const labelsChanged = (camera.zoom >= 15) !== (previous.zoom >= 15);
+    if ((layoutChanged || labelsChanged) && renderMapPins(null) !== -1) return;
+    drawMap(camera);
   }
   const expandedStations = new Set();
 
@@ -769,7 +768,7 @@
       setMobileSheetState(direction === "up" ? "full" : mobileSheetState === "full" ? "half" : "closed");
     });
     grip.addEventListener("click", () => setMobileSheetState(mobileSheetState === "full" ? "half" : "full"));
-    panel.querySelector(".ssh-context").append(model.feedbackLink());
+    panel.querySelector(".ssh-context").append(ShuttleFeedback.button());
 
     renderWorkplaceContext();
     areasWrap.addEventListener("click", (e) => {

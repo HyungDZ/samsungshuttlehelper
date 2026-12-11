@@ -20,6 +20,7 @@ function encodeBase62(num) {
 }
 
 const isMobilePopup = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+document.getElementById("feedback").addEventListener("click", (event) => ShuttleFeedback.open(event.currentTarget));
 
 document.getElementById("sharedPlaceForm").addEventListener("submit", (event) => {
   event.preventDefault();

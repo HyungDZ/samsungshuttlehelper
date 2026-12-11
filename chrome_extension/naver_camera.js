@@ -25,9 +25,10 @@
   let lastCamera;
   function send(camera) {
     const detail = JSON.stringify(camera);
-    if (detail === lastCamera) return;
+    if (detail === lastCamera) return false;
     lastCamera = detail;
     window.dispatchEvent(new CustomEvent(EVENT, { detail }));
+    return true;
   }
 
   function readVector(renderer) {
@@ -72,11 +73,7 @@
   let read, pan, dispose;
   let vectorMap;
   let property, propertyKey, propertyLayer, lastProperty;
-  let frame = 0;
   const update = () => send(read?.() ?? null);
-  function onRasterMove() {
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
-  }
 
   function connect() {
     const canvas = [...document.querySelectorAll(".mapboxgl-map canvas.mapboxgl-canvas, .maplibregl-map canvas.maplibregl-canvas")].find(visible);
@@ -105,8 +102,8 @@
         const center = renderer.project(renderer.getCenter());
         renderer.panTo(renderer.unproject([center.x + x, center.y + y]));
       };
-      renderer.on("move", update).on("resize", update);
-      dispose = () => renderer.off("move", update).off("resize", update);
+      renderer.on("render", update).on("resize", update);
+      dispose = () => renderer.off("render", update).off("resize", update);
     } else if (raster) {
       const map = findMap(raster, (candidate) => typeof candidate?.getElement === "function"
         && typeof candidate.getProjection === "function" && candidate.getElement() === raster ? candidate : null);
@@ -117,9 +114,24 @@
         const center = projection.fromCoordToOffset(map.getCenter());
         map.panTo(projection.fromOffsetToCoord(new maps.Point(center.x + x, center.y + y)));
       };
-      const listeners = ["center_changed", "bounds_changed", "zooming", "zoom_changed", "size_changed", "idle"]
+      let frame = 0;
+      let stillFrames = 0;
+      function sampleRaster() {
+        frame = 0;
+        stillFrames = update() ? 0 : stillFrames + 1;
+        // The overlay pane can keep moving between map events during inertia.
+        if (stillFrames < 2) frame = requestAnimationFrame(sampleRaster);
+      }
+      function onRasterMove() {
+        stillFrames = 0;
+        if (!frame) frame = requestAnimationFrame(sampleRaster);
+      }
+      const listeners = ["drag", "dragend", "center_changed", "bounds_changed", "zooming", "zoom_changed", "size_changed", "idle"]
         .map((event) => maps.Event.addListener(map, event, onRasterMove));
-      dispose = () => listeners.forEach((listener) => maps.Event.removeListener(listener));
+      dispose = () => {
+        if (frame) cancelAnimationFrame(frame);
+        listeners.forEach((listener) => maps.Event.removeListener(listener));
+      };
     } else {
       return;
     }
