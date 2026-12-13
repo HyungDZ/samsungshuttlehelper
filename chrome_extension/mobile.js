@@ -8,6 +8,16 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     "shuttleWorkplace", "shuttleTripSelection", "customShuttleMaster",
   ]).catch(() => null) || {};
   let schedule, trips = [], workplaces = [];
+  let day = model.initialDay();
+  let dayView;
+  function updateDay() {
+    dayView = model.serviceView(schedule, workplace, day);
+    trips = dayView.routes;
+    stopLists.clear();
+    resetSelection();
+    pinTargets = [];
+    allNearby = false;
+  }
   let loadState = "loading";
   const isMap = /^(m\.)?map\.naver\.com$/.test(location.hostname);
   if (location.hostname === "m.map.naver.com") {
@@ -81,6 +91,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       const preferredWorkplace = workplace || saved.shuttleWorkplace;
       workplace = workplaces.includes(preferredWorkplace) ? preferredWorkplace
         : (isMap || standalone || workplaces.length === 1 ? workplaces[0] : "") || "";
+      updateDay();
       css.textContent = assets.css;
       loadState = "ready";
     } catch (_) {
@@ -182,7 +193,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
 
   function applyFilters(changedWorkplace = false) {
     const filterOpen = panel.querySelector(".conditions")?.open;
-    if (changedWorkplace) allNearby = false;
+    if (changedWorkplace) updateDay();
     const next = stop && getStops(direction).find((station) => station.id === stop.id);
     if (next) {
       stop = next;
@@ -211,6 +222,12 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     item.className = "stop";
     item.dataset.listKey = JSON.stringify([source, candidate.id]);
     item.append(element("strong", candidate.name), element("span", stopCaption(candidate, direction)));
+    if (source === "nearby") {
+      const selected = model.chooseEntry(candidate, workType, recentTrip, timeRange);
+      if (selected) item.append(element("b", direction === "퇴근"
+        ? model.departureLabel(selected.trip)
+        : model.timeLabel(direction, selected.trip, selected.stop)));
+    }
     list.append(item);
   }
 
@@ -273,7 +290,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         const item = element("li");
         item.value = row.order;
         const station = stations.get(row.id);
-        if (station && model.matchesStopTime(row, timeRange)) {
+        if (station && model.matchesStopTime(row, timeRange, entry?.trip)) {
           item.append(button(model.itineraryLabel(row), () => {
             recentTrip = model.preference(station, { trip, stop: row });
             choose(station);
@@ -329,7 +346,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const cameraRecovery = button("정류장 이름 검색", () => {
       if (stop) returnToList();
       if (!direction && workplace) { direction = "출근"; render(); }
-      (panel.querySelector('input[type="search"]') || panel.querySelector(".workplace"))?.focus();
+      (panel.querySelector(".stop-search input") || panel.querySelector(".workplace"))?.focus();
     });
     cameraRecovery.className = "camera-recovery";
     const mapStatus = element("div", null, "map-status");
@@ -355,8 +372,25 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       focusBody(".workplace");
     });
     conditions.append(workplacePicker);
-    if (workplace && typeof model.serviceDayNotice === "function") {
-      conditions.append(element("p", model.serviceDayNotice(workplace, schedule), "hint"));
+    if (workplace) {
+      const service = model.serviceControl(day, dayView, (next) => {
+        day = next;
+        updateDay();
+        render();
+        focusBody(day.mode === "날짜 선택" ? ".shuttle-service-day input" : ".shuttle-service-day select");
+      });
+      conditions.append(service);
+      if (dayView.infoOnly) {
+        panel.replaceChildren(grip, header, body);
+        if (!standalone) { mapStatus.hidden = cameraRecovery.hidden = true; }
+        paintPins();
+        return;
+      }
+      if (!stop && day.mode === "평일") {
+        const summary = element("div", null, "service-summary");
+        conditions.append(summary);
+        summary.append(workplacePicker, service);
+      }
     }
     const tab = element("div", null, "tabs");
     if (workplace && trips.length) {
@@ -400,16 +434,18 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         focusBody('select[aria-label="근무 형태"]');
       });
       conditions.append(filter);
+      let catalog;
       if (!stop) {
-        const catalog = model.routeCatalog(trips, workplace, {
+        catalog = model.routeCatalog(trips, workplace, {
           range: timeRange, direction: timeRange ? direction : "", workType,
         });
-        if (catalog) body.append(catalog);
+
       }
       for (const dir of ["출근", "퇴근"]) {
         const stops = getStops(dir);
         sets[dir] = { stops, nearby: model.nearby(stops, origin, engine.haversineM) };
         const show = button(dir, () => {
+          if (direction && direction !== dir) { timeRange = null; stopLists.clear(); }
           direction = dir;
           applyFilters();
           focusBody('[aria-pressed="true"]');
@@ -423,7 +459,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
           const hit = sets[dir].nearby[0];
           const shortcut = button(hit ? `${dir} · ${hit.name}` : `${dir} · 정류장 시간표 검색`, () => {
             if (hit) choose(hit, shortcut, dir, true);
-            else { direction = dir; resetSelection(); render(); panel.querySelector("input[type=search]")?.focus(); }
+            else { direction = dir; resetSelection(); render(); panel.querySelector(".stop-search input")?.focus(); }
           });
           shortcut.dataset.listKey = dir;
           body.append(shortcut);
@@ -445,14 +481,17 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         } else if (!stop) {
           const title = element("h3", "근처 정류장", "body-title");
           title.tabIndex = -1;
-          body.append(title, element("p", model.recommendationScope, "hint"));
-          if (!listing.nearby.length && origin) body.append(element("p", timeRange
-            ? "이 시간대에 3km 안에서 예정시각이 확인된 정류장이 없어요."
+          const nearby = element("div", null, "nearby-results");
+          tab.after(nearby);
+          nearby.append(title);
+          if (!listing.nearby.length && origin) nearby.append(element("p", timeRange
+            ? "선택한 시간대에 맞는 정류장이 3km 안에 없어요."
             : model.nearbyMessage(listing.stops, origin), "hint"));
           else {
-            for (const candidate of listing.nearby.slice(0, allNearby ? 3 : 1)) renderStop(body, candidate, "nearby");
-            if (listing.nearby.length > 1) body.append(button(allNearby ? "다른 정류장 접기" : "가까운 정류장 더 보기", () => { allNearby = !allNearby; render(); }));
+            for (const candidate of listing.nearby.slice(0, allNearby ? 3 : 1)) renderStop(nearby, candidate, "nearby");
+            if (listing.nearby.length > 1) nearby.append(button(allNearby ? "다른 정류장 접기" : "가까운 정류장 더 보기", () => { allNearby = !allNearby; render(); }));
           }
+          body.append(element("p", model.recommendationScope, "hint"));
           const form = element("form");
           form.className = "stop-search";
           const input = element("input");
@@ -466,7 +505,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
             event.preventDefault();
             query = input.value.trim();
             render();
-            (panel.querySelector(".search-title") || panel.querySelector("input[type=search]"))?.focus();
+            (panel.querySelector(".search-title") || panel.querySelector(".stop-search input"))?.focus();
           });
           body.append(form);
           if (query) {
@@ -481,6 +520,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
           }
         }
       }
+      if (catalog) body.append(catalog);
     }
     panel.replaceChildren(grip, header, body);
     if (!standalone) syncCameraControls();
@@ -490,12 +530,12 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   function syncCameraControls() {
     const unavailable = !camera && !propertyOrigin;
     const status = panel.querySelector(".map-status");
-    if (!status) return;
+    if (!status || dayView?.infoOnly) return;
     if (status.hidden !== !unavailable) status.hidden = !unavailable;
     const recovery = panel.querySelector(".camera-recovery");
     const choose = panel.querySelector(".choose-origin");
     if ((unavailable && root.activeElement === choose) || (!unavailable && root.activeElement === recovery)) {
-      if (panel.querySelector("input[type=search]")) focusBody("input[type=search]");
+      if (panel.querySelector(".stop-search input")) focusBody("input[type=search]");
       else focusBody(".body-title, .workplace");
     }
     recovery.hidden = !unavailable || !workplace;
@@ -546,7 +586,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const allStops = new Map((loadState === "ready" ? getStops(direction) : [])
       .map((station) => [station.id, station]));
     const routeMarkers = timeRange ? new Map([...geometry.markers].filter(([, row]) =>
-      model.matchesStopTime(row, timeRange))) : geometry.markers;
+      model.matchesStopTime(row, timeRange, entry?.trip))) : geometry.markers;
     const visible = new Map((isMap ? [...allStops.values()].filter((station) => station.point && !station.is_destination) : pinTargets)
       .map((station) => [station.id, station]));
     for (const id of routeMarkers.keys()) if (allStops.has(id)) visible.set(id, allStops.get(id));
@@ -642,7 +682,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     if (changes.shuttleWorkplace && changed !== workplace) {
       workplace = workplaces.includes(changed) ? changed : "";
       if (!panel.hidden || (!isMap && direction)) applyFilters(true);
-      else { resetSelection(); paintPins(); }
+      else { updateDay(); paintPins(); }
     }
   });
   root.addEventListener("keydown", (event) => {

@@ -36,7 +36,8 @@
 
   let masterData = null;
   let sourceMaster;
-  let schedule;
+  let schedule, baseSchedule, dayView;
+  let day = model.initialDay();
   let workplace;
   let uiRoot;
   let baseStationIndex;
@@ -105,18 +106,20 @@
   async function loadMasterData(assets) {
     const saved = await chrome.storage.local.get(["customShuttleMaster", "shuttleWorkplace", "shuttleTripSelection"]).catch(() => ({}));
     sourceMaster = saved.customShuttleMaster?.stations ? saved.customShuttleMaster : assets.master;
-    schedule = model.scheduleFor(sourceMaster);
+    baseSchedule = model.scheduleFor(sourceMaster);
     recentTrip = saved.shuttleTripSelection;
-    const workplaces = [...new Set(schedule.routes.map((trip) => trip.workplace))];
+    const workplaces = [...new Set(baseSchedule.routes.map((trip) => trip.workplace))];
     workplace = workplaces.includes(saved.shuttleWorkplace) ? saved.shuttleWorkplace : workplaces[0];
     setWorkplace(workplace);
   }
 
   function setWorkplace(next) {
     workplace = next;
+    dayView = model.serviceView(baseSchedule, workplace, day);
+    schedule = { ...baseSchedule, routes: dayView.routes };
     timetableStops = new Map(["출근", "퇴근"].flatMap((dir) => model.stopsFor(schedule.routes, workplace, dir))
       .map((station) => [station.id, station]));
-    const stations = sourceMaster?.mobile_commute?.routes?.length
+    const stations = dayView.infoOnly ? [] : sourceMaster?.mobile_commute?.routes?.length
       ? locatedTimetableStations([...timetableStops.values()])
       : (sourceMaster?.stations || []).filter((station) =>
         (station.workplace || sourceMaster.meta?.workplace || "천안") === workplace);
@@ -426,7 +429,7 @@
     const index = stationIndex();
     for (const original of masterData.stations) {
       const stopOnRoute = geometry.markers.get(original.id);
-      const routeStop = stopOnRoute && model.matchesStopTime(stopOnRoute, timeRange) ? stopOnRoute : null;
+      const routeStop = stopOnRoute && model.matchesStopTime(stopOnRoute, timeRange, selectedEntry?.trip) ? stopOnRoute : null;
       const filtered = index.get(original.id);
       const st = filtered || original;
       if (st.is_destination && !routeStop) continue;
@@ -708,7 +711,7 @@
     ensureMapOverlay();
 
     const workplacePicker = panel.querySelector(".ssh-workplace");
-    for (const name of new Set(schedule.routes.map((trip) => trip.workplace))) {
+    for (const name of new Set(baseSchedule.routes.map((trip) => trip.workplace))) {
       workplacePicker.add(new Option(`삼성SDI ${name}`, name));
     }
     workplacePicker.hidden = workplacePicker.options.length < 2;
@@ -733,8 +736,15 @@
       areasWrap.innerHTML = areas.map(
         (a, i) => `<button type="button" class="ssh-area-chip" data-area-idx="${i}">${escapeHtml(a.label)}</button>`
       ).join("");
-      if (dayNotice && typeof model.serviceDayNotice === "function") {
-        dayNotice.textContent = model.serviceDayNotice(workplace, schedule);
+      dayNotice.replaceChildren(model.serviceControl(day, dayView, (next) => {
+        day = next;
+        setWorkplace(workplace);
+        renderWorkplaceContext();
+        resetList(panel, true);
+        dayNotice.querySelector("input, select").focus({ preventScroll: true });
+      }));
+      for (const node of panel.querySelectorAll(".ssh-time-filter,.ssh-location-row,.ssh-refresh-origin,.ssh-quick-areas,.ssh-filters,.ssh-stop-search,.ssh-map-status,.ssh-gps-status,.ssh-gps")) {
+        node.style.display = dayView.infoOnly ? "none" : "";
       }
     }
     workplacePicker.addEventListener("change", () => {
@@ -1012,7 +1022,7 @@
     }).join("") : "";
     const itinerary = trip.stops.map((row) => {
       const label = escapeHtml(model.itineraryLabel(row));
-      const select = model.matchesStopTime(row, timeRange)
+      const select = model.matchesStopTime(row, timeRange, trip)
         ? `<button type="button" data-select-station="${escapeHtml(row.id)}"
         data-trip-entry="${escapeHtml(model.entryKey({ trip, stop: row }))}">${label}</button>` : label;
       return `<li value="${escapeHtml(row.order)}">${select}</li>`;
@@ -1055,7 +1065,7 @@
     }
     updateCollapse(panel);
     const catalogHost = panel.querySelector(".ssh-route-catalog");
-    const catalogKey = JSON.stringify([workplace, filterDirection, timeRange, timeRange ? currentWorkType : ""]);
+    const catalogKey = JSON.stringify([workplace, day, filterDirection, timeRange, currentWorkType]);
     if (catalogHost.dataset.filterKey !== catalogKey) {
       const catalog = model.routeCatalog(schedule.routes, workplace, {
         range: timeRange, direction: filterDirection, workType: currentWorkType,
@@ -1065,6 +1075,12 @@
     }
     catalogHost.hidden = hasSelection || !catalogHost.firstElementChild;
 
+    if (dayView.infoOnly) {
+      risksEl.replaceChildren();
+      secEl.replaceChildren();
+      renderMapPins(null);
+      return;
+    }
     if (!masterData || (!schedule.routes.length && !masterData.stations.length)) {
       locEl.textContent = "shuttle_master.json 데이터가 비어있습니다.";
       crossEl.innerHTML = "";
@@ -1215,7 +1231,7 @@
     const candidates = [...timetableStops.values()].filter((station) => station.direction === direction
       && model.orderedEntries(station, currentWorkType).length
       && (!pairOnly || index.get(station.id)?.has_roundtrip_pair));
-    const message = timeRange ? "이 시간대에 3km 안에서 예정시각이 확인된 정류장이 없어요."
+    const message = timeRange ? "선택한 시간대에 맞는 정류장이 3km 안에 없어요."
       : model.nearbyMessage(candidates, origin);
     return `<div class="ssh-empty">${escapeHtml(message)}
       <button type="button" class="ssh-edit-search">정류장 이름 검색</button></div>`;

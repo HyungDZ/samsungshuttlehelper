@@ -14,6 +14,33 @@ from src.serve_mobile import MobileHandler
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is required")
+def test_service_days_and_directional_time_filters():
+    subprocess.run(["node", "-e", """
+        const assert = require("node:assert/strict");
+        const model = require("./chrome_extension/mobile_model.js");
+        const routes = [
+          {workplace:"천안", name:"금요일 限 퇴근", direction:"퇴근", departure:"16:00"},
+          {workplace:"천안", name:"휴일 다음날만운행", direction:"출근", departure:"09:10"},
+          {workplace:"천안", name:"일반", direction:"퇴근", departure:"18:30"},
+        ];
+        const view = (mode, date) => model.serviceView({routes}, "천안", {mode,date});
+        assert.deepEqual(view("평일").routes, [routes[0],routes[2]]);
+        assert.deepEqual(view("날짜 선택","2026-12-17").routes, [routes[2]]);
+        assert.deepEqual(view("날짜 선택","2026-12-18").routes, [routes[0],routes[2]]);
+        for (const mode of ["월요일","토요일","휴일","패밀리데이"]) {
+          assert.deepEqual(view(mode).routes, []);
+          assert.equal(view(mode).infoOnly,true);
+        }
+        assert.match(view("패밀리데이").notice,/패밀리데이.*디데이.*미확인/);
+        const range = {start:"18:00", end:"19:00"};
+        assert.equal(model.matchesStopTime({},range,routes[2]), true);
+        assert.equal(model.matchesStopTime({eta:"18:30"},range,routes[0]), false);
+        assert.equal(model.matchesStopTime({eta:"18:30"},range,routes[1]), true);
+        assert.equal(model.matchesStopTime({},range,routes[1]), false);
+    """], cwd=ROOT, check=True)
+
+
 def test_mobile_server_only_serves_the_web_ui():
     class Socket:
         def __init__(self, data):

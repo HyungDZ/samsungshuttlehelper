@@ -142,6 +142,78 @@
       || (stop.trips || []).some(({ trip }) => normalize(trip?.name).includes(term))) : [];
   }
 
+  function initialDay() {
+    return { mode: "평일", date: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10) };
+  }
+
+  // Calendar dates resolve weekdays only. UVIS special days require explicit selection.
+  function serviceView(schedule, workplace, choice) {
+    const auto = choice.mode === "날짜 선택";
+    const weekday = auto ? new Date(choice.date + "T00:00:00Z").getUTCDay() : null;
+    const day = auto ? ["일요일", "월요일", "평일", "평일", "평일", "평일", "토요일"][weekday] : choice.mode;
+    const heading = auto ? choice.date + " · 요일 기준 참고 · " : "";
+    const notice = (text) => ({ routes: [], notice: heading + text, infoOnly: true });
+    if (day === "패밀리데이") {
+      return notice("패밀리데이(디데이) 시간표 미확인 · 이 사업장의 지정일과 운행편을 UVIS BUS에서 확인하세요.");
+    }
+    if (day === "월요일" && workplace === "기흥") {
+      return notice("기흥 월요일 탭 · 출근 강변·천호 06:00 출발, 07:30 도착 1회 확인. 평일 06:10편과의 대체 여부 및 퇴근·셔틀 운행은 UVIS BUS에서 확인하세요.");
+    }
+    if (workplace === "기흥" && (day === "토요일" || day === "휴일")) {
+      return notice("기흥 " + day + " · 저장된 UVIS 조회 결과가 없습니다. 최신 운행 여부를 UVIS BUS에서 확인하세요.");
+    }
+    if (day !== "평일") {
+      return notice((day || "선택일") + " 시간표 미확인 · 평일 시간표는 자동 적용하지 않습니다. UVIS BUS에서 확인하세요.");
+    }
+    const routes = schedule.routes.filter((trip) => {
+      if (trip.workplace !== "천안") return true;
+      const name = normalize(trip.name);
+      if (trip.direction === "출근" && name.includes("휴일다음날만운행") && trip.departure === "09:10") return false;
+      return !auto || weekday === 5 || !name.includes("금요일限");
+    });
+    return { routes, infoOnly: false, notice: auto
+      ? heading + "공휴일·패밀리데이는 직접 선택하세요."
+      : "평일 기본표 · 금요일 한정편 포함, 휴일 다음 날 전용편 제외" };
+  }
+
+  function serviceControl(choice, view, change) {
+    const box = document.createElement("div");
+    box.className = "shuttle-service-day";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "운행일");
+    for (const name of ["평일", "날짜 선택", "월요일", "토요일", "휴일", "패밀리데이"]) {
+      select.add(new Option(name === "패밀리데이" ? "패밀리데이(디데이)" : name, name));
+    }
+    select.value = choice.mode;
+    select.onchange = () => change({ ...choice, mode: select.value });
+    const label = document.createElement("label");
+    label.append("운행일 ", select);
+    box.append(label);
+    if (choice.mode === "날짜 선택") {
+      const date = document.createElement("input");
+      date.type = "date";
+      date.setAttribute("aria-label", "조회 날짜");
+      date.value = choice.date;
+      date.onchange = () => {
+        if (date.value) change({ ...choice, date: date.value });
+        else date.value = choice.date;
+      };
+      box.append(date);
+    }
+    const message = document.createElement("p");
+    message.setAttribute("role", "status");
+    message.textContent = view.notice;
+    box.append(message);
+    if (view.infoOnly) {
+      const back = document.createElement("button");
+      back.type = "button";
+      back.textContent = "평일 기본표 보기";
+      back.onclick = () => change({ ...choice, mode: "평일" });
+      box.append(back);
+    }
+    return box;
+  }
+
   function serviceDayNotice(workplace, schedule) {
     const notice = schedule?.service_day_notices?.[workplace];
     if (typeof notice === "string" && notice.trim()) return notice;
@@ -197,7 +269,9 @@
 
   function routeCatalog(routes, workplace, { range, direction: onlyDirection, workType = "ALL" } = {}) {
     const trips = routes.filter((trip) => trip.workplace === workplace && (!onlyDirection || trip.direction === onlyDirection)
-      && (range ? matchesWorkType(trip, workType) && trip.stops.some((stop) => matchesStopTime(stop, range)) : trip.uvis_card));
+      && matchesWorkType(trip, workType)
+      && (!range || (trip.direction === "출근" ? trip.stops.some((stop) => matchesStopTime(stop, range, trip))
+        : matchesStopTime(null, range, trip))));
     if (!trips.length) return null;
     trips.sort((a, b) => a.departure.localeCompare(b.departure) || a.name.localeCompare(b.name, "ko"));
     const node = (tag, label) => {
@@ -228,7 +302,7 @@
       const term = normalize(query.value);
       const matches = trips.filter((trip) => (direction.value === "전체" || trip.direction === direction.value)
         && ([trip.name, range ? "" : trip.uvis_card?.stop_summary].some((part) => normalize(part).includes(term))
-          || trip.stops.some((stop) => matchesStopTime(stop, range) && normalize(stop.name).includes(term))));
+          || trip.stops.some((stop) => matchesStopTime(stop, range, trip) && normalize(stop.name).includes(term))));
       count.textContent = `검색 결과 ${matches.length}회차`;
       list.replaceChildren(...matches.map((trip) => {
         const item = node("details");
@@ -237,7 +311,7 @@
           node("p", `UVIS 출발 ${trip.departure}${end ? ` · 종료 ${end}` : ""}`));
         if (trip.stops.length) {
           const stops = node("ol");
-          for (const stop of trip.stops.filter((stop) => matchesStopTime(stop, range))) {
+          for (const stop of trip.stops.filter((stop) => matchesStopTime(stop, range, trip))) {
             const row = node("li", `${stop.name} · ${timeLabel(trip.direction, trip, stop)}`);
             row.value = stop.order;
             if (trip.direction === "셔틀" && hasCoordinates(stop.point)) {
@@ -250,7 +324,7 @@
           }
           item.append(stops);
         } else {
-          item.append(node("p", trip.uvis_card.stop_summary), node("p", "정류장별 예정시각 미확인"));
+          item.append(node("p", trip.uvis_card?.stop_summary || trip.name), node("p", "정류장별 예정시각 미확인"));
         }
         return item;
       }));
@@ -266,9 +340,10 @@
 
   const stopTime = (stop) => time(stop.boarding_time) || time(stop.eta);
 
-  function matchesStopTime(stop, range) {
+  function matchesStopTime(stop, range, trip) {
     if (!range) return true;
-    const scheduled = stopTime(stop);
+    const scheduled = trip && trip.direction !== "출근" ? time(trip.departure)
+      : stop && !stop.is_destination && stopTime(stop);
     if (!scheduled) return false;
     const { start, end } = range;
     return start <= end ? scheduled >= start && scheduled <= end : scheduled >= start || scheduled <= end;
@@ -279,7 +354,7 @@
     form.className = "shuttle-time-filter";
     const fields = document.createElement("fieldset");
     const legend = document.createElement("legend");
-    legend.textContent = "정류장 통과 시간";
+    legend.textContent = "출근은 정류장 승차 · 퇴근은 사업장 출발";
     fields.append(legend);
     const addField = (caption, input) => {
       const label = document.createElement("label");
@@ -338,7 +413,7 @@
     const status = document.createElement("p");
     status.className = "shuttle-time-status";
     status.setAttribute("role", "status");
-    if (range) status.textContent = `${range.start}~${range.end} · 예정시각이 확인된 회차만 표시`;
+    if (range) status.textContent = `${range.start}~${range.end} · 출근 승차 · 퇴근 및 셔틀 출발 기준`;
     form.append(fields, status);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -384,7 +459,7 @@
   const entryKey = ({ trip, stop }) => JSON.stringify([trip.id, stop.order ?? null]);
 
   function matchingEntries(station, filter, range) {
-    return (station?.trips || []).filter(({ trip, stop }) => matchesWorkType(trip, filter) && matchesStopTime(stop, range));
+    return (station?.trips || []).filter(({ trip, stop }) => matchesWorkType(trip, filter) && matchesStopTime(stop, range, trip));
   }
 
   function filterStops(stations, filter, range) {
@@ -571,7 +646,7 @@
     })[result?.status] || "UVIS에서 현재 화면을 확인하고 아래 기준으로 해당 회차를 찾아 주세요.";
   }
 
-  const model = { scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
+  const model = { initialDay, serviceView, serviceControl, scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
     timeLabel, departureLabel, departureOption, orderedEntries,
     matchesWorkType, entryKey, chooseEntry, preference, centerMap, itineraryLabel, stopTime,
     matchesStopTime, filterStops, timeRangeControl,

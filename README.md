@@ -2,11 +2,11 @@
 
 네이버 부동산과 네이버 지도에서 선택한 위치를 기준으로 가까운 사내 통근버스 정류장과 운행 정보를 확인하는 Chrome 확장 프로그램입니다. Python 도구는 UVIS BUS 화면에서 수집한 노선과 정류장 좌표를 병합합니다.
 
-[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.62 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.62/samsung_shuttle_helper_1.7.62.zip) · [1.7.62 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.62.pdf) · [1.7.62 패치노트](CHANGELOG.md#1762)
+[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.63 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.63/samsung_shuttle_helper_1.7.63.zip) · [1.7.63 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.63.pdf) · [1.7.63 패치노트](CHANGELOG.md#1763)
 
 ## 설치 및 업데이트
 
-1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.62 설치 파일 이름은 `samsung_shuttle_helper_1.7.62.zip`입니다.
+1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.63 설치 파일 이름은 `samsung_shuttle_helper_1.7.63.zip`입니다.
 2. PC에서 **Vivaldi**는 `vivaldi://extensions`, **Chrome**은 `chrome://extensions`를 엽니다. **Android Vivaldi**는 확장 프로그램 메뉴에서 **확장 프로그램 관리**를 엽니다.
 3. **개발자 모드**를 켜고 **압축해제된 확장 프로그램을 로드합니다**(**Load unpacked**)를 누릅니다. `manifest.json`이 바로 보이는 폴더를 선택합니다.
 4. 네이버 지도나 부동산 웹페이지를 열어 통근 정보를 확인합니다. 이미 설치한 버전이 목록에 함께 표시되면 이전 버전을 끄고, 열어 둔 네이버 탭을 새로고침합니다.
@@ -36,12 +36,20 @@ python -m pytest -q
 
 ## 아이폰 Safari에서 시간표 보기
 
-1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.62 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.62.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
+1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.63 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.63.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
 2. PC의 `ipconfig`에서 Wi-Fi의 IPv4 주소를 확인합니다. 아이폰 Safari에서 `http://<PC의 IPv4 주소>:8765`를 엽니다. PC의 로컬 서버가 켜져 있어야 합니다.
-3. 1.7.62 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
+3. 1.7.63 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
 4. 정류장 이름이나 노선명으로 검색합니다. 인근 정류장은 위도와 경도 또는 좌표가 들어 있는 네이버 웹 주소를 붙여 넣어 조회합니다. Safari에서는 이 시간표 주소를 직접 열어 사용합니다.
 
 서버는 화면을 구성하는 파일만 제공합니다. 파일 내용과 조회 위치는 아이폰에서 처리합니다.
+
+## 운행일과 시간 검색
+
+사업장을 고르고 **운행일**에서 평일, 날짜 선택, 월요일, 토요일, 휴일, 패밀리데이(디데이)를 선택합니다. 날짜 선택은 한국 기준 요일을 참고하며 공휴일과 패밀리데이는 직접 선택합니다. 특별 운행표가 없으면 평일 추천과 핀을 숨깁니다. **평일 기본표 보기**로 돌아올 수 있습니다.
+
+평일 기본표에는 금요일 한정편이 포함됩니다. 날짜를 지정하면 금요일에만 해당 편이 표시됩니다. 천안 KTX 휴일 다음 날 전용 09:10은 일반 평일 추천에서 제외합니다. 기흥 월요일 탭은 강변·천호 06:00 출발편 안내만 제공합니다. 최신 운행 여부는 UVIS BUS에서 확인하세요.
+
+시간 범위는 출근 정류장의 승차 시각과 퇴근 사업장의 출발 시각을 기준으로 합니다. 하차 시각이 없어도 퇴근편을 찾을 수 있습니다.
 
 ## 하단 패널 조작
 
