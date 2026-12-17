@@ -41,6 +41,35 @@ def test_service_days_and_directional_time_filters():
     """], cwd=ROOT, check=True)
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is required")
+def test_collected_service_days_and_same_departure_variants():
+    subprocess.run(["node", "-e", """
+        const assert = require("node:assert/strict");
+        const model = require("./chrome_extension/mobile_model.js");
+        const trip = {id:"1", workplace:"천안", direction:"출근", name:"기숙사", stops:[],
+          departure:"07:05", uvis_card:{end_time:"07:20"}, same_departure_variant:true};
+        const other = {...trip, id:"2", uvis_card:{end_time:"07:25"}};
+        const saturday = {...trip, id:"3", service_day:"토요일"};
+        const holiday = {...trip, id:"4", service_day:"휴일"};
+        const schedule = model.scheduleFor({mobile_commute:{routes:[trip,other],service_days:{
+          "토요일":{"천안":[saturday],"기흥":[]}, "휴일":{"천안":[holiday]},
+          "패밀리데이":{"천안":[{...trip,id:"5",direction:"퇴근"}]},
+          "월요일":{"기흥":[{...trip,id:"6",workplace:"기흥"}]}
+        }}});
+        const view = (mode, date, place="천안") => model.serviceView(schedule,place,{mode,date});
+        assert.deepEqual(view("평일").routes.map(r => r.id), ["1","2"]);
+        assert.notEqual(model.departureOption(trip), model.departureOption(other));
+        assert.match(model.departureLabel(other), /07:05.*07:25/);
+        assert.deepEqual(view("토요일").routes, [saturday]);
+        assert.deepEqual(view("날짜 선택","2026-12-19").routes, [saturday]);
+        assert.deepEqual(view("날짜 선택","2026-12-20").routes, [holiday]);
+        assert.equal(view("패밀리데이").routes[0].direction,"퇴근");
+        assert.equal(view("월요일","","기흥").routes[0].id,"6");
+        assert.equal(view("토요일","","기흥").infoOnly,true);
+        assert.deepEqual(view("월요일").routes,[]);
+    """], cwd=ROOT, check=True)
+
+
 def test_mobile_server_only_serves_the_web_ui():
     class Socket:
         def __init__(self, data):

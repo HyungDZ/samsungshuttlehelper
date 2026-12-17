@@ -248,7 +248,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     if (entry) {
       const { trip } = entry;
       const eta = element("p", model.timeLabel(direction, trip, entry.stop), "time");
-      body.append(eta, element("p", `${schedule.service_day || "평일"} 시간표 기준 · ${model.departureLabel(trip)}`, "hint"));
+      body.append(eta, element("p", `${dayView.service_day || schedule.service_day || "평일"} 시간표 기준 · ${model.departureLabel(trip)}`, "hint"));
       const ordered = model.orderedEntries(stop, workType, timeRange);
       if (ordered.length > 1) {
         const label = element("label", "출발시간 선택", "trip-picker");
@@ -310,7 +310,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         element("p", `위도 ${stop.point.lat.toFixed(6)} · 경도 ${stop.point.lng.toFixed(6)}`, "hint"));
       body.append(details);
     }
-    if (entry) body.append(model.uvisVerification(entry, schedule.service_day, standalone));
+    if (entry) body.append(model.uvisVerification(entry, dayView.service_day || schedule.service_day, standalone));
   }
 
   function getStops(dir) {

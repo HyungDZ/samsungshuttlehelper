@@ -322,9 +322,48 @@ def build_shuttle_master(
                 }
             )
 
+    final_go, final_off = pair_stations(list(station_buckets.values()), pairing_radius_m)
+    all_stations = final_go + final_off
+
+    matched_stop_slots = sum(
+        1 for r in enriched_routes for s in r["stops"] if s["lat"] is not None
+    )
+    total_stop_slots = sum(len(r["stops"]) for r in enriched_routes)
+
+    return {
+        "meta": {
+            "workplace": workplace,
+            "stop_eta_coverage": eta_coverage,
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "pairing_radius_m": pairing_radius_m,
+            "route_count": {
+                "출근": len(go_routes),
+                "퇴근": len(off_routes),
+                "total": len(enriched_routes),
+            },
+            "station_count": {
+                "출근": len(final_go),
+                "퇴근": len(final_off),
+                "total": len(all_stations),
+                "출근_paired_300m": sum(1 for s in final_go if s["has_roundtrip_pair"]),
+                "퇴근_paired_300m": sum(1 for s in final_off if s["has_roundtrip_pair"]),
+            },
+            "stop_slot_coord_coverage": {
+                "matched": matched_stop_slots,
+                "total": total_stop_slots,
+                "ratio": round(matched_stop_slots / max(1, total_stop_slots), 4),
+            },
+        },
+        "stations": all_stations,
+        "routes": enriched_routes,
+    }
+
+
+def pair_stations(stations: list[dict], pairing_radius_m: float = PAIRING_RADIUS_M) -> tuple[list, list]:
+    """Index opposite-direction stops within the same workplace by measured distance."""
     # Convert station buckets to list and perform 300m coordinate-based 출근 <-> 퇴근 pairing
-    go_list = [b for b in station_buckets.values() if b["direction"] == "출근"]
-    off_list = [b for b in station_buckets.values() if b["direction"] == "퇴근"]
+    go_list = [b for b in stations if b["direction"] == "출근"]
+    off_list = [b for b in stations if b["direction"] == "퇴근"]
 
     def attach_pairs_and_risks(
         src_list: list[dict],
@@ -386,40 +425,7 @@ def build_shuttle_master(
 
     final_go = attach_pairs_and_risks(go_list, off_list)
     final_off = attach_pairs_and_risks(off_list, go_list)
-    all_stations = final_go + final_off
-
-    matched_stop_slots = sum(
-        1 for r in enriched_routes for s in r["stops"] if s["lat"] is not None
-    )
-    total_stop_slots = sum(len(r["stops"]) for r in enriched_routes)
-
-    return {
-        "meta": {
-            "workplace": workplace,
-            "stop_eta_coverage": eta_coverage,
-            "generated_at": datetime.now().isoformat(timespec="seconds"),
-            "pairing_radius_m": pairing_radius_m,
-            "route_count": {
-                "출근": len(go_routes),
-                "퇴근": len(off_routes),
-                "total": len(enriched_routes),
-            },
-            "station_count": {
-                "출근": len(final_go),
-                "퇴근": len(final_off),
-                "total": len(all_stations),
-                "출근_paired_300m": sum(1 for s in final_go if s["has_roundtrip_pair"]),
-                "퇴근_paired_300m": sum(1 for s in final_off if s["has_roundtrip_pair"]),
-            },
-            "stop_slot_coord_coverage": {
-                "matched": matched_stop_slots,
-                "total": total_stop_slots,
-                "ratio": round(matched_stop_slots / max(1, total_stop_slots), 4),
-            },
-        },
-        "stations": all_stations,
-        "routes": enriched_routes,
-    }
+    return final_go, final_off
 
 
 def main() -> None:

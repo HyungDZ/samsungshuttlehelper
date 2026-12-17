@@ -116,7 +116,7 @@
   function setWorkplace(next) {
     workplace = next;
     dayView = model.serviceView(baseSchedule, workplace, day);
-    schedule = { ...baseSchedule, routes: dayView.routes };
+    schedule = { ...baseSchedule, service_day: dayView.service_day || baseSchedule.service_day, routes: dayView.routes };
     timetableStops = new Map(["출근", "퇴근"].flatMap((dir) => model.stopsFor(schedule.routes, workplace, dir))
       .map((station) => [station.id, station]));
     const stations = dayView.infoOnly ? [] : sourceMaster?.mobile_commute?.routes?.length

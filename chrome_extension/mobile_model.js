@@ -150,9 +150,20 @@
   function serviceView(schedule, workplace, choice) {
     const auto = choice.mode === "날짜 선택";
     const weekday = auto ? new Date(choice.date + "T00:00:00Z").getUTCDay() : null;
-    const day = auto ? ["일요일", "월요일", "평일", "평일", "평일", "평일", "토요일"][weekday] : choice.mode;
+    const day = auto ? ["휴일", "월요일", "평일", "평일", "평일", "평일", "토요일"][weekday] : choice.mode;
     const heading = auto ? choice.date + " · 요일 기준 참고 · " : "";
     const notice = (text) => ({ routes: [], notice: heading + text, infoOnly: true });
+    const saved = schedule.service_days?.[day]?.[workplace];
+    if (day !== "평일" && Array.isArray(saved)) {
+      const label = day === "패밀리데이" ? "패밀리데이(디데이)" : day;
+      const routes = saved.filter((route) => route.workplace === workplace);
+      if (!routes.length) return notice(`${workplace} ${label} · UVIS 조회 결과가 없습니다. 평일 시간표는 자동 적용하지 않습니다.`);
+      const hint = day === "월요일" ? "월요일 탭에 표시된 회차만 포함합니다."
+        : day === "패밀리데이" ? "지정일은 사업장 공지를 확인하세요."
+        : auto && weekday === 0 ? "일요일은 휴일 탭을 기준으로 표시합니다." : "";
+      return { routes: groupStopLocations({ routes }).routes, service_day: day, infoOnly: false,
+        notice: heading + `${workplace} ${label} · ${routes.length}회차 ${hint}`.trim() };
+    }
     if (day === "패밀리데이") {
       return notice("패밀리데이(디데이) 시간표 미확인 · 이 사업장의 지정일과 운행편을 UVIS BUS에서 확인하세요.");
     }
@@ -181,7 +192,7 @@
     box.className = "shuttle-service-day";
     const select = document.createElement("select");
     select.setAttribute("aria-label", "운행일");
-    for (const name of ["평일", "날짜 선택", "월요일", "토요일", "휴일", "패밀리데이"]) {
+    for (const name of ["평일", "날짜 선택", "월요일", "토요일", "휴일", "패밀리데이", "휴일 다음 날 전용"]) {
       select.add(new Option(name === "패밀리데이" ? "패밀리데이(디데이)" : name, name));
     }
     select.value = choice.mode;
@@ -282,7 +293,8 @@
     const catalog = node("details");
     catalog.className = "shuttle-route-catalog";
     const scope = onlyDirection || "전체";
-    const summary = node("summary", `${workplace} ${range ? "시간대에 맞는 노선" : `평일 ${scope} 노선`} · ${trips.length}회차`);
+    const serviceDay = trips[0].service_day || "평일";
+    const summary = node("summary", `${workplace} ${range ? "시간대에 맞는 노선" : `${serviceDay} ${scope} 노선`} · ${trips.length}회차`);
     const controls = node("div");
     const direction = node("select");
     direction.setAttribute("aria-label", "운행 구분");
@@ -307,7 +319,7 @@
       list.replaceChildren(...matches.map((trip) => {
         const item = node("details");
         const end = trip.uvis_card?.end_time;
-        item.append(node("summary", `${trip.departure} · ${trip.direction} · ${trip.name}`),
+        item.append(node("summary", `${trip.departure}${end && trip.same_departure_variant ? " → " + end : ""} · ${trip.direction} · ${trip.name}`),
           node("p", `UVIS 출발 ${trip.departure}${end ? ` · 종료 ${end}` : ""}`));
         if (trip.stops.length) {
           const stops = node("ol");
@@ -448,11 +460,13 @@
   }
 
   function departureLabel(trip) {
-    return `${trip.direction === "퇴근" ? "사업장" : "기점"} 출발 ${trip.departure}`;
+    const end = time(trip.uvis_card?.end_time);
+    return `${trip.direction === "퇴근" ? "사업장" : "기점"} 출발 ${trip.departure}${end ? " · 노선표 종료 " + end : ""}`;
   }
 
   function departureOption(trip) {
-    return `${trip.departure} · ${trip.name}`;
+    const end = time(trip.uvis_card?.end_time);
+    return `${trip.departure}${end && trip.same_departure_variant ? " → " + end : ""} · ${trip.name}`;
   }
 
   const matchesWorkType = (trip, filter) => filter === "ALL" || trip.work_type === filter;

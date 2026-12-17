@@ -15,6 +15,7 @@
 !/docs/samsung-shuttle-helper-user-guide-1.7.61.pdf
 !/docs/samsung-shuttle-helper-user-guide-1.7.62.pdf
 !/docs/samsung-shuttle-helper-user-guide-1.7.63.pdf
+!/docs/samsung-shuttle-helper-user-guide-1.7.64.pdf
 
 !/src/
 /src/*
@@ -36,6 +37,7 @@
 !/tests/test_extension.py
 !/tests/naver_camera.js
 !/tests/test_mobile_web.py
+!/tests/test_uvis_refresh.py
 !/tests/sheet_swipe.js
 
 !/mobile_web/
