@@ -124,6 +124,7 @@
       : (sourceMaster?.stations || []).filter((station) =>
         (station.workplace || sourceMaster.meta?.workplace || "천안") === workplace);
     masterData = { ...sourceMaster, stations };
+    dayView.timetableOnly = !stations.length && model.timetableOnly(schedule.routes);
     baseStationIndex = new Map(stations.map((station) => [station.id, station]));
     filteredStationIndex = null;
   }
@@ -712,7 +713,7 @@
 
     const workplacePicker = panel.querySelector(".ssh-workplace");
     for (const name of new Set(baseSchedule.routes.map((trip) => trip.workplace))) {
-      workplacePicker.add(new Option(`삼성SDI ${name}`, name));
+      workplacePicker.add(new Option(model.workplaceLabel(name), name));
     }
     workplacePicker.hidden = workplacePicker.options.length < 2;
     workplacePicker.value = workplace;
@@ -743,8 +744,11 @@
         resetList(panel, true);
         dayNotice.querySelector("input, select").focus({ preventScroll: true });
       }));
-      for (const node of panel.querySelectorAll(".ssh-time-filter,.ssh-location-row,.ssh-refresh-origin,.ssh-quick-areas,.ssh-filters,.ssh-stop-search,.ssh-map-status,.ssh-gps-status,.ssh-gps")) {
+      for (const node of panel.querySelectorAll(".ssh-time-filter,.ssh-filters,.ssh-stop-search")) {
         node.style.display = dayView.infoOnly ? "none" : "";
+      }
+      for (const node of panel.querySelectorAll(".ssh-location-row,.ssh-refresh-origin,.ssh-quick-areas,.ssh-map-status,.ssh-gps-status,.ssh-gps,.ssh-pin-toggle,.ssh-pair-chip")) {
+        node.style.display = dayView.infoOnly || dayView.timetableOnly ? "none" : "";
       }
     }
     workplacePicker.addEventListener("change", () => {
@@ -1118,6 +1122,7 @@
     }
     context.firstElementChild.textContent = "조회 조건";
     if (searchText) {
+      const requirePair = pairOnly && !dayView.timetableOnly;
       const searchKey = JSON.stringify(["search", searchText, workplace, currentWorkType, pairOnly, filterDirection, timeRange]);
       if (lastCoordKey === searchKey) return;
       lastCoordKey = searchKey;
@@ -1127,20 +1132,28 @@
       const index = stationIndex();
       const candidates = model.filterStops([...timetableStops.values()], currentWorkType, timeRange)
         .filter((station) => (!filterDirection || station.direction === filterDirection)
-          && (!pairOnly || index.get(station.id)?.has_roundtrip_pair));
+          && (!requirePair || index.get(station.id)?.has_roundtrip_pair));
       const results = model.search(candidates, searchText);
       const list = results.map((station) => {
         const action = station.direction === "출근" ? "승차" : "하차";
         return `<li><button type="button" data-select-station="${escapeHtml(station.id)}">${escapeHtml(station.name)} · ${escapeHtml(station.direction)}</button>
           <span>${escapeHtml(model.locationLabel(station, action))}</span></li>`;
       }).join("");
-      const conditions = `${workplace} · ${currentWorkType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(currentWorkType)}${pairOnly ? " · 왕복" : ""}`;
+      const conditions = `${workplace} · ${currentWorkType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(currentWorkType)}${requirePair ? " · 왕복" : ""}`;
       secEl.innerHTML = `<h2 class="ssh-search-title" tabindex="-1">“${escapeHtml(searchText)}” 검색 결과 ${results.length}건</h2>
-        <button type="button" class="ssh-clear-search">주변 TOP 3 보기</button>
+        <button type="button" class="ssh-clear-search">${dayView.timetableOnly ? "검색 지우기" : "주변 TOP 3 보기"}</button>
         ${list ? `<ul>${list}</ul>` : `<p>${escapeHtml(conditions)}</p><button type="button" class="ssh-edit-search">검색어 수정</button>`}`;
       return;
     }
 
+    if (dayView.timetableOnly) {
+      if (lastCoordKey === "timetable-only") return;
+      lastCoordKey = "timetable-only";
+      risksEl.replaceChildren();
+      secEl.textContent = model.timetableNotice;
+      updateMobilePillSummary(null, null, null);
+      return;
+    }
     if (!origin) {
       if (lastCoordKey === "origin-unavailable") return;
       lastCoordKey = "origin-unavailable";

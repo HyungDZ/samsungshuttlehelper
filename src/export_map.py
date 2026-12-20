@@ -1559,6 +1559,27 @@ def export_local_map(
     return out_html
 
 
+def bundle_mobile_script(ext_dir: Path) -> str:
+    """Keep the mobile view usable even without a working MV3 message channel."""
+    source = (ext_dir / "mobile.js").read_text(encoding="utf-8")
+    master = json.loads((ext_dir / "data/shuttle_master.json").read_bytes())
+    if master.get("mobile_commute", {}).get("routes"):
+        master = {key: master[key] for key in ("mobile_commute", "service_day_notices") if key in master}
+    css = (ext_dir / "mobile.css").read_text(encoding="utf-8")
+    if not css.strip() or not (master.get("mobile_commute") or master.get("routes")):
+        raise ValueError("Missing mobile stylesheet or timetable")
+    # Quote data as a string, never as executable source or HTML. Parse only on mobile.
+    def literal(value):
+        return (json.dumps(value, ensure_ascii=False).replace("<", r"\u003c")
+                .replace("\u2028", r"\u2028").replace("\u2029", r"\u2029"))
+
+    data = json.dumps(master, ensure_ascii=False, separators=(",", ":"))
+    marker = "/* MOBILE_BUNDLE */ null"
+    if source.count(marker) != 1:
+        raise ValueError("Missing mobile bundle insertion point")
+    return source.replace(marker, f"{{ css: {literal(css)}, read: () => JSON.parse({literal(data)}) }}")
+
+
 def package_extension_zip(
     ext_dir: Path = EXTENSION_DIR,
     out_zip: Path = OUTPUT_DIR / "samsung_shuttle_extension.zip",
@@ -1567,7 +1588,11 @@ def package_extension_zip(
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(ext_dir.rglob("*")):
             if path.is_file() and path.name != ".gitkeep":
-                zf.write(path, arcname=path.relative_to(ext_dir).as_posix())
+                name = path.relative_to(ext_dir).as_posix()
+                if name == "mobile.js" and (ext_dir / "data/shuttle_master.json").is_file():
+                    zf.writestr(name, bundle_mobile_script(ext_dir).encode("utf-8"))
+                else:
+                    zf.write(path, arcname=name)
     print(f"Packaged Chrome extension ZIP -> {out_zip}")
     return out_zip
 

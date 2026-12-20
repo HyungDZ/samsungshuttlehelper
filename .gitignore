@@ -39,6 +39,7 @@
 !/tests/naver_camera.js
 !/tests/test_mobile_web.py
 !/tests/test_uvis_refresh.py
+!/tests/test_cheonan_electronics.py
 !/tests/sheet_swipe.js
 
 !/mobile_web/
@@ -46,3 +47,19 @@
 !/mobile_web/index.html
 !/mobile_web/web.css
 !/mobile_web/web.js
+!/uvis_connector/
+/uvis_connector/*
+!/uvis_connector/host.py
+!/uvis_connector/register.ps1
+!/uvis_connector/launcher.cs
+!/tests/test_uvis_connector.py
+
+!/android_uvis/
+!/android_uvis/*.java
+!/android_uvis/*.xml
+!/android_uvis/*.py
+!/android_uvis/res/
+!/android_uvis/res/xml/
+!/android_uvis/res/xml/*.xml
+!/docs/samsung-shuttle-helper-user-guide-1.7.66.pdf
+!/docs/HANDOFF.md

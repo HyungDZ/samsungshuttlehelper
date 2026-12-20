@@ -165,7 +165,10 @@ def test_export_local_map_heuristics_and_local_first(tmp_path):
     shutil.copytree(EXT, ext_dir, ignore=shutil.ignore_patterns("data"))
     packaged_data = ext_dir / "data"
     packaged_data.mkdir()
-    shutil.copyfile(master_path, packaged_data / master_path.name)
+    mobile = {"routes": [{"name": "정류장 </script> \"A\""}]}
+    data = {"mobile_commute": mobile, "routes": [{"name": "desktop-only"}],
+            "service_day_notices": {"test": "운행일 안내"}}
+    (packaged_data / master_path.name).write_text(json.dumps(data), encoding="utf-8")
     out_zip = tmp_path / "ext.zip"
     package_extension_zip(ext_dir=ext_dir, out_zip=out_zip)
     with zipfile.ZipFile(out_zip) as zf:
@@ -174,4 +177,12 @@ def test_export_local_map_heuristics_and_local_first(tmp_path):
         assert "content.js" in names
         assert "shuttle_engine.js" in names
         assert "data/shuttle_master.json" in names
+        script = zf.read("mobile.js").decode("utf-8")
+        assert "/* MOBILE_BUNDLE */" not in script
+        assert json.dumps((EXT / "mobile.css").read_text(encoding="utf-8"), ensure_ascii=False) in script
+        embedded, _ = json.JSONDecoder().raw_decode(script.split("read: () => JSON.parse(", 1)[1])
+        assert json.loads(embedded) == {"mobile_commute": mobile, "service_day_notices": data["service_day_notices"]}
+        assert "</script>" not in script and "desktop-only" not in script
+        assert json.loads(zf.read("data/shuttle_master.json")) == data
+        assert "운행일 안내" not in zf.read("naver_camera.js").decode("utf-8")
         assert ".gitkeep" not in names

@@ -15,6 +15,31 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node is required")
+def test_same_station_in_three_workplaces():
+    subprocess.run(["node", "-e", """
+        const assert = require("node:assert/strict");
+        const model = require("./chrome_extension/mobile_model.js");
+        const places = ["기흥", "천안", "삼성전자 천안"];
+        assert.deepEqual(places.map(model.workplaceLabel), ["삼성SDI 기흥","삼성SDI 천안","삼성전자 천안"]);
+        const routes = places.map((workplace, i) => ({
+          workplace, id:String(i), name:"동일 노선명", direction:"출근", departure:"0"+(i+5)+":00",
+          stops:[{id:"same",name:"천안아산역",point:{lat:36.8,lng:127.1},order:1}]
+        }));
+        const schedule = model.scheduleFor({mobile_commute:{routes,service_days:{"토요일":{"천안":[routes[1]]}}}});
+        for (const place of places) {
+          for (const mode of ["평일", "날짜 선택"]) {
+            const view = model.serviceView(schedule,place,{mode,date:"2026-12-17"});
+            assert.deepEqual(view.routes.map(r => r.workplace), [place]);
+            const entries = model.stopsFor(view.routes,place,"출근")[0].trips;
+            assert.deepEqual(entries.map(e => e.trip.id),[String(places.indexOf(place))]);
+          }
+        }
+        assert.equal(model.serviceView(schedule,places[2],{mode:"토요일"}).infoOnly,true);
+        assert.deepEqual(model.serviceView(schedule,"",{mode:"평일"}).routes,[]);
+    """], cwd=ROOT, check=True)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is required")
 def test_service_days_and_directional_time_filters():
     subprocess.run(["node", "-e", """
         const assert = require("node:assert/strict");

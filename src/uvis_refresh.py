@@ -80,8 +80,11 @@ def stop_rows(card, panel, direction):
             stop["starred"] = True
         if row["order"] == 1 and not (direction == "셔틀" and card["name"].startswith("임시주차장")):
             stop["boarding_time"] = card["departure"]
+        if direction == "출근" and row["order"] in panel.get("campus_gates", ()):
+            stop["is_destination"] = True
         if direction == "출근" and row is rows[-1] and stop_key(name).lower().rstrip(".") in {
             "회사", "천안캠퍼스", "천안사업장", "기흥sdi", "삼성sdi기흥", "기흥사업장",
+            "삼성전자천안사업장", "삼성전자천안캠퍼스",
         }:
             stop["is_destination"] = True
         result.append(stop)
@@ -103,7 +106,9 @@ def inventory(directory):
             continue
         batch = read(f)
         key = batch["workplace"], batch["direction"], batch["service_day"]
-        if not batch["complete"] or key in sections or f.stem != "_".join(key):
+        # Keep the literal company selector in JSON, even when its slash cannot be in a filename.
+        filename = "_".join((key[0].replace("/", "·"), *key[1:]))
+        if batch["complete"] is not True or key in sections or f.stem != filename:
             raise ValueError(f"Incomplete or duplicate UVIS section {f}")
         sections[key] = []
         for index, card in enumerate(batch["routes"], 1):
@@ -159,7 +164,13 @@ def build_trips(sections, previous, points, regions):
                 seen[signature]["same_time_bus_count"] += 1
                 continue
             region = regions.get(stem, prior.get("region", ""))
-            if direction == "셔틀":
+            if workplace == "삼성전자 천안" and re.search(r"\[(?:DAY|SW|GY|G2)\]", card["name"], re.I):
+                kind = "교대조"
+            elif workplace == "삼성전자 천안" and "[장거리]" in card["name"]:
+                kind = "일반_장거리"
+            elif workplace == "삼성전자 천안" and any(tag in card["name"] for tag in ("[오피스]", "[근거리]")):
+                kind = "일반_시내"
+            elif direction == "셔틀":
                 intersite = "기흥본사" in card["name"] or "→" in card["name"]
                 kind = "일반_장거리" if intersite else "일반_시내"
             else:
@@ -172,10 +183,14 @@ def build_trips(sections, previous, points, regions):
                 uvis_card={"stop_summary": card["summary"], "end_time": card["arrival"],
                            "stop_list_departure": obs.get("selected_departure", "")},
             )
+            if obs.get("clipped"):
+                trip["campus_segment"] = True
+            if obs.get("source") == "route_card":
+                trip["stop_source"] = "route_card"
             entries = points.get(stem, {})
-            for stop in stops:
+            for stop, raw_stop in zip(stops, obs["stops"], strict=True):
                 name = stop["name"]
-                location = entries.get(str(stop["order"]))
+                location = entries.get(str(raw_stop.get("source_order", stop["order"])))
                 if location:
                     lat, lng = location["lat"], location["lng"]
                     if (location["name"] != name or not location.get("evidence") or
@@ -185,6 +200,9 @@ def build_trips(sections, previous, points, regions):
                 identity = (workplace, direction, stop_key(name))
                 if stop["point"]:
                     stop["id"] = identifier(*identity, lat, lng)
+                elif workplace == "삼성전자 천안":
+                    # Group unlocated timetable entries for search only. No geographic pairing.
+                    stop["id"] = identifier(*identity, "unlocated")
                 else:
                     stop["id"] = identifier(*identity, unique, stop["order"])
             seen[signature] = trip

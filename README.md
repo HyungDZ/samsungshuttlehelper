@@ -2,11 +2,13 @@
 
 네이버 부동산과 네이버 지도에서 선택한 위치를 기준으로 가까운 사내 통근버스 정류장과 운행 정보를 확인하는 Chrome 확장 프로그램입니다. Python 도구는 UVIS BUS 화면에서 수집한 노선과 정류장 좌표를 병합합니다.
 
-[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.65 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.65/samsung_shuttle_helper_1.7.65.zip) · [1.7.65 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.65.pdf) · [1.7.65 패치노트](CHANGELOG.md#1765)
+[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.66 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.66/samsung_shuttle_helper_1.7.66.zip) · [1.7.66 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.66.pdf) · [1.7.66 패치노트](CHANGELOG.md#1766)
+
+[아이폰 실기기 시험 항목과 예상 시각](docs/HANDOFF.md) · Orion 실기기 검증 전입니다. 아이폰에서는 설치 ZIP을 풀지 마세요.
 
 ## 설치 및 업데이트
 
-1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.65 설치 파일 이름은 `samsung_shuttle_helper_1.7.65.zip`입니다.
+1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.66 설치 파일 이름은 `samsung_shuttle_helper_1.7.66.zip`입니다.
 2. PC에서 **Vivaldi**는 `vivaldi://extensions`, **Chrome**은 `chrome://extensions`를 엽니다. **Android Vivaldi**는 확장 프로그램 메뉴에서 **확장 프로그램 관리**를 엽니다.
 3. **개발자 모드**를 켜고 **압축해제된 확장 프로그램을 로드합니다**(**Load unpacked**)를 누릅니다. `manifest.json`이 바로 보이는 폴더를 선택합니다.
 4. 네이버 지도나 부동산 웹페이지를 열어 통근 정보를 확인합니다. 이미 설치한 버전이 목록에 함께 표시되면 이전 버전을 끄고, 열어 둔 네이버 탭을 새로고침합니다.
@@ -34,11 +36,38 @@ python -m pytest -q
 
 기기 캡처와 수집 원본은 로컬에 보관합니다. 설치용 데이터는 GitHub Releases의 설치 ZIP에 들어 있습니다. `config/service_day_notices.json`에 사업장명과 운행 안내 문구를 JSON 객체로 저장하면 마스터 데이터 생성 시 함께 병합됩니다. 버전 관리에 새 파일을 추가하기 전에는 `git diff --cached`에서 내용을 확인합니다.
 
+## 삼성전자 천안 노선 수집과 검토
+
+로그인된 UVIS BUS 홈 화면에서 아래 명령으로 사업장과 검색 범위를 확인할 수 있습니다. `emulator-5562`는 예시입니다. 출근과 퇴근을 각각 UVIS 홈에서 시작합니다.
+
+```powershell
+python -m src.cheonan_search --serial emulator-5562 출근
+python -m src.cheonan_search --serial emulator-5562 퇴근
+```
+
+이 명령은 지정한 기기의 화면을 조작합니다. 사업장 `삼성전자(온양/천안)`, 노선명 전체 검색, 00:00~23:59 조건을 확인한 후 첫 화면의 노선명을 출력합니다. 첫 화면에는 온양 노선도 있을 수 있습니다. 전체 목록과 상세 정류장 자료는 별도로 수집합니다.
+
+수집한 자료는 기존 삼성SDI 자료와 별도 폴더에 둡니다. 목록과 상세 파일의 `workplace` 값은 화면 표기인 `삼성전자(온양/천안)`을 사용합니다. 파일명에서만 슬래시를 가운데점으로 바꿉니다. 예를 들어 평일 출근 목록은 `삼성전자(온양·천안)_출근_평일.json`으로 저장합니다. 상세 목록은 `details/`에 둡니다. 기존 삼성SDI 자료만 들어 있는 마스터 파일을 별도로 보관합니다.
+
+```powershell
+python -m src.cheonan_electronics output/sec_ui --cards --trim
+python -m src.cheonan_electronics output/sec_ui --cards --trim --previous output/sec_ui/base.json --out output/sec_candidate.json
+```
+
+첫 명령은 회차별 출발 시각, 기점, 종점과 제외 사유를 출력합니다. 출근 종점 또는 퇴근 기점에 천안사업장, 천안캠퍼스, 정문·서문이나 해당 승차홈이 명시된 통근편만 선별합니다. 천안아산역이나 아산역 경유만으로는 제외하지 않습니다.
+
+- `--cards`는 `details/출근-평일-0001.json`처럼 목록 순번과 일치하는 상세 파일이 있는 경우 정류장별 시각을 검증합니다. 상세 파일이 없는 회차는 검색 결과의 정류장 순서와 노선 시각만 사용합니다. 이 옵션을 빼면 전체 상세 파일이 필요합니다.
+- `--trim`은 천안캠 공동 운행편에서 온양·아산 캠퍼스 정류장을 제외합니다. 제외한 종점의 시각은 천안 도착 시각으로 사용하지 않습니다. 이 옵션을 빼면 공동 운행편 전체를 제외합니다.
+
+두 번째 명령은 평일 양방향 자료와 `points.json`, `regions.json`을 사용해 검토용 파일을 새로 만듭니다. 기존 마스터와 설치용 데이터는 바뀌지 않습니다.
+
+설치한 데이터에 **삼성전자 천안**이 있으면 해당 사업장과 운행일을 고른 뒤 정류장 또는 노선을 검색합니다. 정류장 좌표가 없는 시간표에서는 지도 핀과 거리 추천을 표시하지 않습니다. **삼성SDI 천안**과는 별도로 조회합니다.
+
 ## Orion 실기기 검증 방법
 
 아이폰에서 PC 없이 시험하는 절차입니다. 삼성셔틀헬퍼의 Orion 호환성은 아직 확인되지 않았습니다.
 
-[Orion 설치](https://apps.apple.com/kr/app/orion-browser-by-kagi/id1484498200) · [1.7.65 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.65/samsung_shuttle_helper_1.7.65.zip) · [Orion 공식 안내](https://help.kagi.com/orion/browser-extensions/ios-ipados-extensions.html)
+[Orion 설치](https://apps.apple.com/kr/app/orion-browser-by-kagi/id1484498200) · [1.7.66 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.66/samsung_shuttle_helper_1.7.66.zip) · [Orion 공식 안내](https://help.kagi.com/orion/browser-extensions/ios-ipados-extensions.html)
 
 1. 아이폰에 Orion을 설치하고 iOS와 Orion 버전을 기록합니다. 설치 ZIP을 파일 앱에 저장합니다. 압축을 풀지 마세요.
 2. Orion의 ••• → Settings → Extensions에서 Chrome 확장 프로그램을 켭니다.
@@ -52,9 +81,9 @@ python -m pytest -q
 
 ## 아이폰 Safari에서 시간표 보기 (대체 방법)
 
-1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.65 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.65.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
+1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.66 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.66.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
 2. PC의 `ipconfig`에서 Wi-Fi의 IPv4 주소를 확인합니다. 아이폰 Safari에서 `http://<PC의 IPv4 주소>:8765`를 엽니다. PC의 로컬 서버가 켜져 있어야 합니다.
-3. 1.7.65 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
+3. 1.7.66 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
 4. 정류장 이름이나 노선명으로 검색합니다. 인근 정류장은 위도와 경도 또는 좌표가 들어 있는 네이버 웹 주소를 붙여 넣어 조회합니다. Safari에서는 이 시간표 주소를 직접 열어 사용합니다.
 
 서버는 화면을 구성하는 파일만 제공합니다. 파일 내용과 조회 위치는 아이폰에서 처리합니다.
@@ -75,3 +104,19 @@ python -m pytest -q
 ## 개발자에게 개선 요청
 
 확장 프로그램이나 아이폰 시간표에서 **개선 요청**을 누릅니다. 불편 유형을 고르고 내용을 작성한 뒤 **보내기**를 누르면 Formspree가 개발자에게 메일로 전달합니다.
+
+## UVIS BUS에서 선택한 회차 확인하기
+
+Windows용 로컬 빌드에서는 정류장 상세에서 출발 회차를 고르고 **UVIS BUS에서 확인 → PC 에뮬레이터 또는 USB 기기 → 정류장 목록 또는 지도 → 이 회차 대조하기**를 누릅니다. 조회하는 동안 선택한 기기의 화면이 바뀝니다. 앱의 화면 표시를 읽어 비교하며 운행 여부나 승차 위치 정확도를 보증하지 않습니다. 최근 조회 결과는 확장 로컬 저장소에 남으며 마스터는 바뀌지 않습니다.
+
+1. Chrome 확장 관리에서 압축을 푼 확장 폴더를 로드하거나 새로고침하고 확장 ID를 복사합니다.
+2. Windows에 Python과 uiautomator2, PATH에 adb가 필요합니다. UVIS에 로그인하고 연결할 종류의 기기 한 대만 켭니다.
+3. uvis_connector.zip을 고정 폴더에 풀거나 프로젝트의 uvis_connector 폴더에서 Windows PowerShell로 아래 명령을 실행합니다. ID를 실제 값으로 바꾸고 Edge는 마지막 인수를 Edge로 바꿉니다. 현재 사용자에 해당 확장 ID만 허용하는 연결 도구를 등록합니다. 폴더를 옮기거나 ID가 바뀌면 다시 등록합니다.
+
+~~~powershell
+.\register.ps1 -ExtensionId '확장ID' -Browser Chrome
+~~~
+
+무선 태블릿은 PC에서 페어링 후 `adb -P 5038 connect IP:포트`로 연결합니다. `adb -P 5038 devices`에서 IP:포트 형식의 기기 한 대가 device 상태인지 확인하고 헬퍼에서 **무선 ADB (5038)**를 선택합니다. 확장과 연결 도구를 함께 갱신해야 합니다. 지도 전환 후 핀 위치는 직접 확인하세요.
+
+Android 단독 사용 시 기존 실행 도우미가 설치된 호환 브라우저에서 UVIS 기본 화면을 열 수 있습니다. 노선명 복사 후 UVIS에서 직접 검색해 운행일·기점 출발·정류장명을 대조하세요. 공동 운행은 화면 순번이 다를 수 있습니다. 로컬 Android 도우미 2.4과 갱신한 확장에서는 접근성 설정의 UVIS 정류장 이동을 켜고 ‘UVIS 정류장 자동 이동’에서 목적지를 승인하면 정류장 지도까지 이동합니다. SM-T970 평일 출퇴근 반복 8회 성공. Avast 경고의 원인은 미확인으로 APK 배포는 보류합니다. 사용하지 않을 때는 접근성 서비스를 끌 수 있습니다.

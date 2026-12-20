@@ -21,6 +21,12 @@
   }
 
   const recommendationScope = "거리 추천은 좌표가 있는 정류장만 직선거리로 비교해요. 좌표가 없는 정류장도 시간표에서 검색할 수 있어요.";
+  const timetableNotice = "이 시간표는 정류장 좌표가 없어 거리 추천과 지도 핀을 제공하지 않습니다. 정류장이나 노선 이름으로 검색하세요.";
+  function timetableOnly(routes) {
+    const commute = routes.filter(trip => trip.direction === "출근" || trip.direction === "퇴근");
+    return commute.length > 0 && !commute.some(trip =>
+      trip.stops.some(stop => !stop.is_destination && hasCoordinates(stop.point)));
+  }
 
   function scheduleFor(master) {
     const service_day_notices = master?.service_day_notices;
@@ -177,14 +183,23 @@
       return notice((day || "선택일") + " 시간표 미확인 · 평일 시간표는 자동 적용하지 않습니다. UVIS BUS에서 확인하세요.");
     }
     const routes = schedule.routes.filter((trip) => {
-      if (trip.workplace !== "천안") return true;
+      if (trip.workplace !== workplace) return false;
       const name = normalize(trip.name);
       if (trip.direction === "출근" && name.includes("휴일다음날만운행") && trip.departure === "09:10") return false;
+      if (auto && workplace === "삼성전자 천안") {
+        if (name.includes("[금요일/공휴일전날]") && weekday !== 5) return false;
+        if (name.includes("[월~목") && weekday === 5) return false;
+      }
       return !auto || weekday === 5 || !name.includes("금요일限");
     });
+    if (workplace === "삼성전자 천안") {
+      return { routes, infoOnly: false, notice: auto
+        ? heading + "공휴일 전날은 평일 전체표의 노선별 운행 조건을 확인하세요."
+        : "평일 전체표 · 월~목, 금요일 및 공휴일 전날 조건은 노선명에서 확인하세요." };
+    }
     return { routes, infoOnly: false, notice: auto
       ? heading + "공휴일·패밀리데이는 직접 선택하세요."
-      : "평일 기본표 · 금요일 한정편 포함, 휴일 다음 날 전용편 제외" };
+      : workplace === "천안" ? "평일 기본표 · 금요일 한정편 포함, 휴일 다음 날 전용편 제외" : "평일 기본표" };
   }
 
   function serviceControl(choice, view, change) {
@@ -321,10 +336,21 @@
         const end = trip.uvis_card?.end_time;
         item.append(node("summary", `${trip.departure}${end && trip.same_departure_variant ? " → " + end : ""} · ${trip.direction} · ${trip.name}`),
           node("p", `UVIS 출발 ${trip.departure}${end ? ` · 종료 ${end}` : ""}`));
+        if (trip.campus_segment) item.append(node("p", "공동 운행편 · 천안사업장 이용 구간만 표시합니다."));
         if (trip.stops.length) {
           const stops = node("ol");
+          const cheonan = workplace === "삼성전자 천안";
+          if (cheonan) {
+            stops.className = "cheonan-line";
+            stops.setAttribute("aria-label", "운행 순서");
+            if (trip.time_status !== "scheduled") {
+              item.append(node("p", "정류장별 시각은 UVIS BUS에서 확인하세요."));
+            }
+          }
           for (const stop of trip.stops.filter((stop) => matchesStopTime(stop, range, trip))) {
-            const row = node("li", `${stop.name} · ${timeLabel(trip.direction, trip, stop)}`);
+            const showTime = !cheonan || time(stop.boarding_time) || time(stop.eta);
+            const row = node("li", showTime ? `${stop.name} · ${timeLabel(trip.direction, trip, stop)}` : stop.name);
+            if (cheonan) row.dataset.order = stop.order;
             row.value = stop.order;
             if (trip.direction === "셔틀" && hasCoordinates(stop.point)) {
               const location = node("details");
@@ -461,7 +487,8 @@
 
   function departureLabel(trip) {
     const end = time(trip.uvis_card?.end_time);
-    return `${trip.direction === "퇴근" ? "사업장" : "기점"} 출발 ${trip.departure}${end ? " · 노선표 종료 " + end : ""}`;
+    const segment = trip.campus_segment ? " · 공동 운행편 중 천안 구간" : "";
+    return `${trip.direction === "퇴근" ? "사업장" : "기점"} 출발 ${trip.departure}${end ? " · 노선표 종료 " + end : ""}${segment}`;
   }
 
   function departureOption(trip) {
@@ -585,7 +612,7 @@
 
   function uvisVerification(entry, serviceDay, manualOnly = false) {
     const { trip, stop } = entry;
-    const day = serviceDay || "평일";
+    const day = trip.service_day || serviceDay || "";
     const guide = document.createElement("details");
     const summary = document.createElement("summary");
     summary.textContent = "UVIS BUS에서 확인";
@@ -593,36 +620,72 @@
     reference.textContent = `${trip.workplace} · ${trip.direction} · ${day} · ${trip.name} · 기점 출발 ${time(trip.departure) || "미확인"} · ${stop.order}번 ${stop.name} · ${timeLabel(trip.direction, trip, stop)}`;
     const action = document.createElement("button");
     action.type = "button";
-    action.textContent = "연결된 기기에서 정류장 목록 열기";
+    action.textContent = "이 회차 대조하기";
+    const device = document.createElement("select");
+    device.setAttribute("aria-label", "UVIS 연결 기기");
+    device.add(new Option("PC 에뮬레이터", "emulator"));
+    device.add(new Option("USB 기기", "usb"));
+    device.add(new Option("무선 ADB (5038)", "wifi"));
+    const target = document.createElement("select");
+    target.setAttribute("aria-label", "UVIS에서 열 화면");
+    target.add(new Option("정류장 목록", "list"));
+    target.add(new Option("정류장 지도", "map"));
+    const history = document.createElement("p");
+    const key = "uvis:" + JSON.stringify([day, trip.id, stop.order, stop.name, stopTime(stop)]);
+    const summaryText = trip.uvis_card?.stop_summary || trip.stops.map(s => s.name).join(",");
     const status = document.createElement("p");
     status.setAttribute("role", "status");
     const manual = document.createElement("p");
     manual.textContent = "기기에서 직접 확인할 때는 UVIS BUS의 방향별 노선 검색에서 사업장·노선명으로 검색한 뒤, 기점 출발 시각이 같은 회차의 ‘노선보기 → 정류장목록’을 여세요.";
-    if (manualOnly) {
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (manualOnly || ios) {
       summary.textContent = "UVIS 대조 기준";
       guide.append(summary, reference, manual);
+      if (ios) {
+        const section = document.createElement("div");
+        section.append(buttonForCopy(), guide, status);
+        return section;
+      }
       return guide;
     }
-    if (day !== "평일" || !time(trip.departure) || !Number.isInteger(stop.order) || stop.order < 1) {
+    const api = globalThis.chrome?.runtime ? globalThis.chrome : globalThis.browser;
+    async function recentRecord(save) {
+      try {
+        const store = api?.storage?.local;
+        if (save) {
+          await store?.set?.({ [key]: history.textContent });
+        } else {
+          const data = await store?.get?.(key);
+          if (!history.textContent) history.textContent = data?.[key] || "";
+        }
+      } catch (_) { /* History is optional. Keep the live comparison visible. */ }
+    }
+    if (!day || !time(trip.departure) || !Number.isInteger(stop.order) || stop.order < 1) {
       action.disabled = true;
       status.textContent = "이 회차의 날짜 구분, 출발 시각 또는 정류장 순번을 확인해 주세요.";
     }
     action.addEventListener("click", async (event) => {
       if (!event.isTrusted || action.disabled) return;
-      action.disabled = true;
+      action.disabled = device.disabled = target.disabled = true;
       status.textContent = "연결된 기기에서 UVIS BUS를 확인 중이에요.";
       let result;
       try {
-        result = await chrome.runtime.sendMessage({ type: "shuttle-open-uvis", selection: {
+        result = await api.runtime.sendMessage({ type: "shuttle-open-uvis", selection: {
           workplace: trip.workplace, direction: trip.direction, serviceDay: day,
           route: trip.name, departure: time(trip.departure), stop: stop.name,
-          order: stop.order,
+          order: stop.order, summary: summaryText, segment: !!trip.campus_segment,
+          device: device.value, map: target.value === "map",
         } });
       } catch (_) {
         result = { status: "bridgeUnavailable" };
       }
-      status.textContent = uvisResultLabel(result, stopTime(stop));
-      action.disabled = false;
+      status.textContent = uvisResultLabel(result, stopTime(stop), time(trip.departure));
+      action.disabled = device.disabled = target.disabled = false;
+      if (result?.status === "opened" && result.order) {
+        history.textContent = "최근 조회 " + new Date().toLocaleString("ko-KR") + " · " + status.textContent;
+        void recentRecord(true);
+      }
     });
     const android = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === "Android"
       || (/^Linux arm/i.test(navigator.platform) && navigator.maxTouchPoints > 0);
@@ -631,27 +694,60 @@
       const launch = document.createElement("a");
       launch.href = "intent://open#Intent;scheme=samsungshuttle-uvis;package=local.samsungshuttle.uvislauncher;end";
       launch.className = "uvis-app-link";
-      launch.textContent = summary.textContent;
+      launch.textContent = "UVIS 앱 열기 · 직접 대조";
       launch.addEventListener("click", () => { guide.open = true; });
       summary.textContent = "UVIS 대조 기준";
       guide.append(summary, reference, manual);
-      section.append(launch, guide);
+      const copy = buttonForCopy();
+      const company = {"삼성전자 천안":"삼성전자(온양/천안)", "천안":"삼성SDI(천안)", "기흥":"삼성SDI(기흥)"}[trip.workplace];
+      if (company && !action.disabled && ["출근","퇴근"].includes(trip.direction)) {
+        const auto = launch.cloneNode(false);
+        const data = {company, direction:trip.direction, day, route:trip.name,
+          departure:time(trip.departure), stop:stop.name, order:stop.order,
+          segment:!!trip.campus_segment, summary:summaryText};
+        auto.href = launch.href.replace("open#", "open?trip=" + encodeURIComponent(JSON.stringify(data)) + "#");
+        auto.textContent = "UVIS 정류장 자동 이동";
+        auto.onclick = () => { guide.open = true; };
+        section.append(auto);
+      }
+      section.append(launch, copy, guide, status);
       return section;
     }
-    guide.append(summary, reference, action, status, manual);
+    function buttonForCopy() {
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "노선명 복사";
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(trip.name);
+          status.textContent = "노선명을 복사했어요. UVIS 노선 검색에 붙여넣으세요.";
+        } catch (_) { status.textContent = trip.name; }
+        guide.open = true;
+      };
+      return copy;
+    }
+    void recentRecord(false);
+    guide.append(summary, reference, device, target, action, status, history, buttonForCopy(), manual);
     return guide;
   }
 
-  function uvisResultLabel(result, localTime) {
+  function uvisResultLabel(result, localTime, departure) {
     if (result?.status === "opened") {
+      if (!result.order) return "기존 연결 도구를 업데이트한 뒤 다시 확인하세요.";
       const shown = time(result.appTime);
-      if (!shown) return "해당 회차와 정류장 행을 열었어요. UVIS에 표시되는 시각은 기기에서 확인해 주세요.";
-      const different = localTime && localTime !== shown ? ` · 확장 ${localTime}과 다름` : "";
-      return `해당 회차와 정류장 행을 열었어요. UVIS 화면 표시 ${shown}${different}. 반복된 기점 출발 시각일 수 있으니 정류장목록에서 확인해 주세요.`;
+      const map = result.mapOpened === false ? " · 지도 전환 미확인" :
+        result.mapOpened === true ? " · 지도 전환 감지, 핀 위치는 직접 확인하세요" : "";
+      const label = "노선·회차·정류장 일치 · UVIS " + result.order + "번";
+      if (!shown || !localTime || !result.timeVerified || (result.order > 1 && shown === departure))
+        return label + " · 시각 대조 보류" + (shown ? " (화면 표시 " + shown + ")" : "") + map;
+      return label + (shown === localTime ? " · 시각 일치 " + shown :
+        " · 시각 다름 (헬퍼 " + localTime + " / UVIS " + shown + ")") + map;
     }
     return ({
-      bridgeUnavailable: "Windows Chrome 또는 Edge에 UVIS 연결 도구를 등록한 뒤 USB 기기를 연결해 주세요. 아래 기준으로 앱에서 직접 확인할 수도 있어요.",
-      noDevice: "USB 디버깅이 허용된 Android 기기 한 대를 연결해 주세요.",
+      routeChanged: "정류장 순서 또는 노선 정보가 달라요. UVIS에서 직접 확인하세요.",
+      dayUnavailable: "운행일과 방향을 확인하지 못했어요.",
+      bridgeUnavailable: "Windows Chrome 또는 Edge에 UVIS 연결 도구를 등록한 뒤 기기를 연결해 주세요. 아래 기준으로 앱에서 직접 확인할 수도 있어요.",
+      noDevice: "선택한 종류의 기기 한 대를 연결하고 화면 잠금을 해제해 주세요.",
       loginRequired: "기기의 UVIS BUS에서 로그인이 필요해요. 직접 로그인한 뒤 다시 눌러 주세요.",
       routeNotFound: "선택한 노선·기점 출발 시각과 일치하는 회차를 찾지 못했어요. 기기의 검색 결과를 확인해 주세요.",
       ambiguousRoute: "같은 노선과 출발 시각의 회차가 여러 개예요. 기기에서 확인할 회차를 선택해 주세요.",
@@ -660,12 +756,13 @@
     })[result?.status] || "UVIS에서 현재 화면을 확인하고 아래 기준으로 해당 회차를 찾아 주세요.";
   }
 
-  const model = { initialDay, serviceView, serviceControl, scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
+  const workplaceLabel = name => ["기흥", "천안"].includes(name) ? `삼성SDI ${name}` : name;
+  const model = { workplaceLabel, timetableOnly, timetableNotice, initialDay, serviceView, serviceControl, scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
     timeLabel, departureLabel, departureOption, orderedEntries,
     matchesWorkType, entryKey, chooseEntry, preference, centerMap, itineraryLabel, stopTime,
     matchesStopTime, filterStops, timeRangeControl,
     routeCatalog, routeGeometry, routeConnectionMessage, drawRoute, readCamera, readPropertyOrigin, time,
-    hasCoordinates, locationLabel, hasDifferentRepresentative, recommendationScope, uvisVerification };
+    hasCoordinates, locationLabel, hasDifferentRepresentative, recommendationScope, uvisVerification, uvisResultLabel };
   if (typeof module === "object" && module.exports) module.exports = model;
   else global.ShuttleMobileModel = model;
 })(globalThis);

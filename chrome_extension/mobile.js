@@ -3,16 +3,33 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   const engine = window.ShuttleEngine;
   const model = window.ShuttleMobileModel;
   const standalone = Boolean(loadLocalAssets);
-  const storage = standalone ? null : chrome.storage;
-  const saved = await storage?.local.get([
-    "shuttleWorkplace", "shuttleTripSelection", "customShuttleMaster",
-  ]).catch(() => null) || {};
+  const bundled = standalone ? null : /* MOBILE_BUNDLE */ null;
+  const api = globalThis.chrome?.runtime ? globalThis.chrome : globalThis.browser;
+  const storage = standalone ? null : api?.storage;
+  async function bounded(request, ms) {
+    let timer;
+    try {
+      return await Promise.race([request, new Promise(resolve => {
+        timer = setTimeout(() => resolve(null), ms);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  async function remember(values) {
+    try { await storage?.local?.set?.(values); } catch (_) { /* Session-only settings. */ }
+  }
+  let saved = {};
+  try {
+    saved = await bounded(storage?.local?.get?.([
+      "shuttleWorkplace", "shuttleTripSelection", "customShuttleMaster",
+    ]), 1200) || {};
+  } catch (_) { /* Storage is optional for viewing the bundled timetable. */ }
   let schedule, trips = [], workplaces = [];
   let day = model.initialDay();
   let dayView;
   function updateDay() {
     dayView = model.serviceView(schedule, workplace, day);
     trips = dayView.routes;
+    dayView.timetableOnly = model.timetableOnly(trips);
     stopLists.clear();
     resetSelection();
     pinTargets = [];
@@ -29,7 +46,20 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   const host = document.createElement("div");
   const root = host.attachShadow({ mode: "closed" });
   const css = document.createElement("style");
-  css.textContent = "[hidden]{display:none!important}.launcher,.panel{position:fixed;z-index:2147483001;background:white;padding:12px}.launcher{right:12px;top:118px}.panel{inset:auto 0 0}.panel button,.launcher{min-height:48px}";
+  css.textContent = bundled?.css || `
+    :host{color-scheme:light;font:16px/1.45 system-ui,sans-serif;color:#162d32}
+    [hidden]{display:none!important}*{box-sizing:border-box}
+    .launcher,.panel{position:fixed;z-index:2147483001;background:white}
+    .launcher{right:12px;top:118px}.panel{inset:auto 0 0;border-radius:18px 18px 0 0;
+      box-shadow:0 -4px 22px #162d3240;padding-bottom:env(safe-area-inset-bottom)}
+    header,.sheet-actions{display:flex;align-items:center;gap:6px}
+    header{justify-content:space-between;padding:6px 12px;border-bottom:1px solid #dce5e6}
+    button{min-height:48px;padding:8px 12px;font:inherit;border-radius:10px;color:inherit;
+      border:1px solid #aabcc0;background:white;-webkit-appearance:none}
+    .sheet-grip{display:grid;place-items:center;width:100%;min-height:36px;border:0}
+    .sheet-grip::before{content:"";width:38px;height:4px;background:#789094;border-radius:4px}
+    .body{padding:12px}.launcher,.retry-assets{background:#075c58;color:white}
+  `;
   root.append(css);
   const pins = document.createElement("div");
   pins.className = "pins";
@@ -83,16 +113,23 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     loadState = "loading";
     if (!panel.hidden) render();
     try {
-      const assets = await (standalone ? loadLocalAssets() : chrome.runtime.sendMessage({ type: "shuttle-local-assets" }));
-      if (!assets?.master) throw new Error("Missing local timetable");
-      schedule = model.scheduleFor(saved.customShuttleMaster || assets.master);
+      const assets = standalone ? await loadLocalAssets()
+        : bundled ? { css: bundled.css, master: bundled.read() }
+        : await bounded(api?.runtime?.sendMessage?.({ type: "shuttle-local-assets" }), 5000);
+      if (assets?.css) css.textContent = assets.css;
+      schedule = null;
+      if (saved.customShuttleMaster) {
+        try { schedule = model.scheduleFor(saved.customShuttleMaster); }
+        catch (_) { schedule = null; }
+      }
+      if (!schedule?.routes?.length) schedule = model.scheduleFor(assets?.master);
+      if (!schedule.routes.length) throw new Error("Missing local timetable");
       trips = schedule.routes;
       workplaces = [...new Set(trips.map((trip) => trip.workplace))];
       const preferredWorkplace = workplace || saved.shuttleWorkplace;
       workplace = workplaces.includes(preferredWorkplace) ? preferredWorkplace
         : (isMap || standalone || workplaces.length === 1 ? workplaces[0] : "") || "";
       updateDay();
-      css.textContent = assets.css;
       loadState = "ready";
     } catch (_) {
       loadState = "error";
@@ -207,7 +244,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
 
   function saveEntry() {
     recentTrip = model.preference(stop, entry);
-    storage?.local.set({ shuttleTripSelection: recentTrip }).catch(() => {});
+    remember({ shuttleTripSelection: recentTrip });
   }
 
   function stopCaption(candidate, dir) {
@@ -333,6 +370,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       status.setAttribute("role", "status");
       body.append(status);
       if (loadState === "error") {
+        body.append(element("p", "설치 ZIP을 다시 설치한 뒤 이 페이지를 새로고침해 주세요.", "hint"));
         const retry = button("다시 불러오기", loadAssets);
         retry.className = "retry-assets";
         body.append(retry);
@@ -352,7 +390,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const mapStatus = element("div", null, "map-status");
     mapStatus.setAttribute("role", "status");
     mapStatus.append(cameraStatus);
-    if (!standalone) body.append(mapStatus, cameraRecovery);
+    if (!standalone && !dayView.timetableOnly) body.append(mapStatus, cameraRecovery);
 
     const conditions = stop ? element("details", null, "conditions") : body;
     if (stop) {
@@ -363,11 +401,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     workplacePicker.className = "workplace";
     workplacePicker.setAttribute("aria-label", "내 사업장");
     workplacePicker.add(new Option("내 사업장 선택", ""));
-    for (const name of workplaces) workplacePicker.add(new Option(`삼성SDI ${name}`, name));
+    for (const name of workplaces) workplacePicker.add(new Option(model.workplaceLabel(name), name));
     workplacePicker.value = workplace;
     workplacePicker.addEventListener("change", () => {
       workplace = workplacePicker.value;
-      storage?.local.set({ shuttleWorkplace: workplace }).catch(() => {});
+      remember({ shuttleWorkplace: workplace });
       applyFilters(true);
       focusBody(".workplace");
     });
@@ -416,11 +454,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     selectOrigin.className = "choose-origin";
     basis.append(element("span", `조회 기준 · ${origin?.title || "위치 미확인"}`));
     if (!standalone) basis.append(refreshOrigin, selectOrigin);
-    conditions.append(basis);
+    if (!dayView.timetableOnly) conditions.append(basis);
     const sets = {};
     pinTargets = [];
-    if (!trips.length) conditions.append(element("p", "기기에 평일 시간표가 없습니다. 통근버스 설정에서 데이터를 확인하세요.", "hint"));
-    else if (!workplace) conditions.append(element("p", "사업장을 선택하면 평일 출퇴근 시간표를 볼 수 있습니다.", "hint"));
+    if (!workplace) conditions.append(element("p", "사업장을 선택하면 평일 출퇴근 시간표를 볼 수 있습니다.", "hint"));
+    else if (!trips.length) conditions.append(element("p", "기기에 평일 시간표가 없습니다. 통근버스 설정에서 데이터를 확인하세요.", "hint"));
     else {
       const filter = element("select");
       filter.setAttribute("aria-label", "근무 형태");
@@ -454,7 +492,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         tab.append(show);
       }
       if (!direction) {
-        body.append(element("p", model.recommendationScope, "hint"));
+        body.append(element("p", dayView.timetableOnly ? model.timetableNotice : model.recommendationScope, "hint"));
         for (const dir of ["출근", "퇴근"]) {
           const hit = sets[dir].nearby[0];
           const shortcut = button(hit ? `${dir} · ${hit.name}` : `${dir} · 정류장 시간표 검색`, () => {
@@ -468,7 +506,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         const go = sets["출근"].nearby[0], off = sets["퇴근"].nearby[0];
         if (go && off && engine.haversineM(go.point.lat, go.point.lng, off.point.lat, off.point.lng) <= 300) {
           body.append(element("p", "가까운 승차·하차 후보 간 직선 300m 이내", "hint"));
-        } else {
+        } else if (!dayView.timetableOnly) {
           body.append(element("p", "가까운 출퇴근 위치 짝 미확인 · 검색 반경 3km", "hint"));
         }
       } else {
@@ -482,7 +520,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
           const title = element("h3", "근처 정류장", "body-title");
           title.tabIndex = -1;
           const nearby = element("div", null, "nearby-results");
-          tab.after(nearby);
+          if (!dayView.timetableOnly) tab.after(nearby);
           nearby.append(title);
           if (!listing.nearby.length && origin) nearby.append(element("p", timeRange
             ? "선택한 시간대에 맞는 정류장이 3km 안에 없어요."
@@ -491,7 +529,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
             for (const candidate of listing.nearby.slice(0, allNearby ? 3 : 1)) renderStop(nearby, candidate, "nearby");
             if (listing.nearby.length > 1) nearby.append(button(allNearby ? "다른 정류장 접기" : "가까운 정류장 더 보기", () => { allNearby = !allNearby; render(); }));
           }
-          body.append(element("p", model.recommendationScope, "hint"));
+          body.append(element("p", dayView.timetableOnly ? model.timetableNotice : model.recommendationScope, "hint"));
           const form = element("form");
           form.className = "stop-search";
           const input = element("input");
@@ -675,7 +713,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     else paintPins();
   });
   window.addEventListener("popstate", () => { if (!panel.hidden) close(); });
-  storage?.onChanged?.addListener((changes, area) => {
+  const onStorageChange = (changes, area) => {
     if (area !== "local") return;
     if (changes.shuttleTripSelection) recentTrip = changes.shuttleTripSelection.newValue;
     const changed = changes.shuttleWorkplace?.newValue;
@@ -684,7 +722,8 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       if (!panel.hidden || (!isMap && direction)) applyFilters(true);
       else { updateDay(); paintPins(); }
     }
-  });
+  };
+  try { storage?.onChanged?.addListener?.(onStorageChange); } catch (_) { /* No change events. */ }
   root.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || panel.hidden) return;
     const expanded = event.target.closest("details[open]") || panel.querySelector("details[open]");

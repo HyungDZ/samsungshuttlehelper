@@ -424,6 +424,20 @@
 }
 
 .ssh-route-catalog { padding: 0 12px; }
+.shuttle-route-catalog .cheonan-line { list-style: none; margin: 12px 0; padding: 0; }
+.cheonan-line > li { position: relative; padding: 1px 0 14px 34px; line-height: 1.5; overflow-wrap: anywhere; }
+.cheonan-line > li::before {
+  content: attr(data-order);
+  position: absolute; left: 0; top: 0;
+  width: 24px; height: 24px; border-radius: 50%;
+  text-align: center; font: 600 12px/24px system-ui;
+  color: #075c58; background: #dcf3ee;
+}
+.cheonan-line > li:not(:last-child)::after {
+  content: ""; position: absolute; left: 11px; top: 24px; bottom: 0;
+  width: 2px; background: #89c8bd;
+}
+.cheonan-line > li:is(:first-child,:last-child)::before { color: white; background: #075c58; }
 .ssh-route-catalog summary { padding-block: 8px; cursor: pointer; }
 .ssh-route-catalog .shuttle-route-catalog > div:first-of-type { display: flex; flex-wrap: wrap; gap: 6px; }
 .ssh-route-catalog input { flex: 1; min-width: 0; }
