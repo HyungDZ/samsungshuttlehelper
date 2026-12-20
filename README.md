@@ -1,5 +1,9 @@
 # Samsung Shuttle Helper
 
+📢 **[삼성셔틀헬퍼 카카오톡 공지방 참여하기](https://open.kakao.com/o/gxQSEf2i)**
+
+새 버전 출시 소식과 주요 변경 사항을 안내하는 오픈채팅방입니다.
+
 네이버 부동산과 네이버 지도에서 선택한 위치를 기준으로 가까운 사내 통근버스 정류장과 운행 정보를 확인하는 Chrome 확장 프로그램입니다. Python 도구는 UVIS BUS 화면에서 수집한 노선과 정류장 좌표를 병합합니다.
 
 [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.66 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.66/samsung_shuttle_helper_1.7.66.zip) · [1.7.66 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.66.pdf) · [1.7.66 패치노트](CHANGELOG.md#1766)
