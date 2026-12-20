@@ -358,6 +358,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     return stopLists.get(key);
   }
 
+  let news;
   function render() {
     const header = element("header");
     const actions = element("div", null, "sheet-actions");
@@ -379,6 +380,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       return;
     }
     panel.classList.toggle("has-selection", Boolean(stop));
+    if (!standalone && globalThis.ShuttleUpdates) {
+      news ??= ShuttleUpdates.mount();
+      news.updateSite(workplace);
+      body.append(news);
+    }
     if (stop) renderDetail(body);
     const cameraStatus = element("p", "지도 위치를 확인할 수 없어요.", "camera-status hint");
     const cameraRecovery = button("정류장 이름 검색", () => {

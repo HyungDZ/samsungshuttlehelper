@@ -63,3 +63,6 @@
 !/android_uvis/res/xml/*.xml
 !/docs/samsung-shuttle-helper-user-guide-1.7.66.pdf
 !/docs/HANDOFF.md
+!/docs/samsung-shuttle-helper-user-guide-1.7.67.pdf
+!/notices.json
+!/tests/test_updates.py

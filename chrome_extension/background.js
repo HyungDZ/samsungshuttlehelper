@@ -1,4 +1,4 @@
-importScripts("feedback.js");
+importScripts("feedback.js", "update_service.js");
 
 let verificationPort;
 
@@ -34,6 +34,11 @@ function openUvis(selection, respond) {
 // Keep the timetable private to the extension and its isolated content scripts.
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (message?.type === "shuttle-news") {
+    if (sender.tab && sender.frameId !== 0) return;
+    ShuttleUpdateService.check(message.force === true).then(respond, () => respond(null));
+    return true;
+  }
   if (message?.type === "shuttle-feedback") {
     if (sender.tab && sender.frameId !== 0) return;
     ShuttleFeedback.deliver(message.category, message.comment).then(respond);

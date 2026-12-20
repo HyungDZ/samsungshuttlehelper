@@ -6,13 +6,22 @@
 
 네이버 부동산과 네이버 지도에서 선택한 위치를 기준으로 가까운 사내 통근버스 정류장과 운행 정보를 확인하는 Chrome 확장 프로그램입니다. Python 도구는 UVIS BUS 화면에서 수집한 노선과 정류장 좌표를 병합합니다.
 
-[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.66 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.66/samsung_shuttle_helper_1.7.66.zip) · [1.7.66 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.66.pdf) · [1.7.66 패치노트](CHANGELOG.md#1766)
+[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.67 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.67/samsung_shuttle_helper_1.7.67.zip) · [1.7.67 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.67.pdf) · [1.7.67 패치노트](CHANGELOG.md#1767)
 
 [아이폰 실기기 시험 항목과 예상 시각](docs/HANDOFF.md) · Orion 실기기 검증 전입니다. 아이폰에서는 설치 ZIP을 풀지 마세요.
 
+## 공지와 새 버전 확인
+
+1.7.66 이하 사용자는 아래 절차에 따라 1.7.67을 직접 설치하세요. 처음으로 GitHub 공개 정보 조회 권한이 필요합니다. 이 권한은 최신 버전과 공지 확인에 사용합니다.
+
+- 네이버 지도·부동산의 셔틀헬퍼 패널이나 확장 팝업에서 **공지 · 업데이트 · 카카오톡**을 엽니다. 카카오톡 공지방 참여는 선택 사항입니다.
+- 실행 시 최신 정식 버전을 확인하고 정상 결과는 6시간 동안 재사용합니다. **업데이트 확인**을 누르면 즉시 다시 조회합니다. 네트워크 오류가 나도 기존 시간표는 계속 사용할 수 있습니다.
+- 새 버전 배너에서 **업데이트 안내**를 눌러 변경 사항을 읽고 ZIP을 받아 직접 설치하세요. **24시간 뒤에**와 **이 버전 숨기기**는 배너에만 적용됩니다. 공지는 **확인했어요**를 눌러도 게시 기간 중 메뉴에서 다시 볼 수 있습니다.
+- 업데이트 확인은 GitHub 공개 API로만 요청합니다. 검색 위치, 사업장 선택과 시간표는 보내지 않습니다. 저장소 및 확장 통신 지원이 제한된 브라우저에서는 [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)를 직접 확인하세요.
+
 ## 설치 및 업데이트
 
-1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.66 설치 파일 이름은 `samsung_shuttle_helper_1.7.66.zip`입니다.
+1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.67 설치 파일 이름은 `samsung_shuttle_helper_1.7.67.zip`입니다.
 2. PC에서 **Vivaldi**는 `vivaldi://extensions`, **Chrome**은 `chrome://extensions`를 엽니다. **Android Vivaldi**는 확장 프로그램 메뉴에서 **확장 프로그램 관리**를 엽니다.
 3. **개발자 모드**를 켜고 **압축해제된 확장 프로그램을 로드합니다**(**Load unpacked**)를 누릅니다. `manifest.json`이 바로 보이는 폴더를 선택합니다.
 4. 네이버 지도나 부동산 웹페이지를 열어 통근 정보를 확인합니다. 이미 설치한 버전이 목록에 함께 표시되면 이전 버전을 끄고, 열어 둔 네이버 탭을 새로고침합니다.
@@ -71,7 +80,7 @@ python -m src.cheonan_electronics output/sec_ui --cards --trim --previous output
 
 아이폰에서 PC 없이 시험하는 절차입니다. 삼성셔틀헬퍼의 Orion 호환성은 아직 확인되지 않았습니다.
 
-[Orion 설치](https://apps.apple.com/kr/app/orion-browser-by-kagi/id1484498200) · [1.7.66 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.66/samsung_shuttle_helper_1.7.66.zip) · [Orion 공식 안내](https://help.kagi.com/orion/browser-extensions/ios-ipados-extensions.html)
+[Orion 설치](https://apps.apple.com/kr/app/orion-browser-by-kagi/id1484498200) · [1.7.67 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.67/samsung_shuttle_helper_1.7.67.zip) · [Orion 공식 안내](https://help.kagi.com/orion/browser-extensions/ios-ipados-extensions.html)
 
 1. 아이폰에 Orion을 설치하고 iOS와 Orion 버전을 기록합니다. 설치 ZIP을 파일 앱에 저장합니다. 압축을 풀지 마세요.
 2. Orion의 ••• → Settings → Extensions에서 Chrome 확장 프로그램을 켭니다.
@@ -85,9 +94,9 @@ python -m src.cheonan_electronics output/sec_ui --cards --trim --previous output
 
 ## 아이폰 Safari에서 시간표 보기 (대체 방법)
 
-1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.66 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.66.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
+1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.67 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.67.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
 2. PC의 `ipconfig`에서 Wi-Fi의 IPv4 주소를 확인합니다. 아이폰 Safari에서 `http://<PC의 IPv4 주소>:8765`를 엽니다. PC의 로컬 서버가 켜져 있어야 합니다.
-3. 1.7.66 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
+3. 1.7.67 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
 4. 정류장 이름이나 노선명으로 검색합니다. 인근 정류장은 위도와 경도 또는 좌표가 들어 있는 네이버 웹 주소를 붙여 넣어 조회합니다. Safari에서는 이 시간표 주소를 직접 열어 사용합니다.
 
 서버는 화면을 구성하는 파일만 제공합니다. 파일 내용과 조회 위치는 아이폰에서 처리합니다.

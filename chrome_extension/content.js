@@ -732,7 +732,10 @@
     renderTimeControls();
     const areasWrap = panel.querySelector(".ssh-quick-areas");
     const dayNotice = panel.querySelector(".ssh-day-notice");
+    const news = globalThis.ShuttleUpdates?.mount();
+    if (news) panel.querySelector(".ssh-context").before(news);
     function renderWorkplaceContext() {
+      news?.updateSite(workplace);
       const areas = quickAreasFor(workplace);
       areasWrap.innerHTML = areas.map(
         (a, i) => `<button type="button" class="ssh-area-chip" data-area-idx="${i}">${escapeHtml(a.label)}</button>`
@@ -817,6 +820,7 @@
         return;
       }
       collapsed = !collapsed;
+      if (!collapsed) news?.updateSite(workplace);
       panel.classList.toggle("ssh-collapsed", collapsed);
       updateCollapse(panel);
     });

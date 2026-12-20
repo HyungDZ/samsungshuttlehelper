@@ -1,3 +1,4 @@
+document.getElementById("sharedPlaceForm").before(ShuttleUpdates.mount());
 const QUICK_AREAS = [
   { label: "신불당·시청", lat: 36.815129, lng: 127.113894, zoom: 16 },
   { label: "성성·백석", lat: 36.8325, lng: 127.127, zoom: 15 },
