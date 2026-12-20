@@ -100,6 +100,10 @@
     }
     return { ...schedule, routes: schedule.routes.map((trip) => ({
       ...trip, stops: trip.stops.map((stop) => {
+        if (trip.direction === "퇴근" && stop.boarding_time &&
+            !/^\*?(회사|천안캠퍼스|천안사업장|기흥사업장|기흥sdi|삼성sdi기흥|디스플레이\d+번홈)/.test(normalize(stop.name))) {
+          stop = { ...stop, boarding_time: "" };
+        }
         const id = ids.get(scope(trip, stop));
         return id && id !== stop.id ? { ...stop, id, originalId: stop.id } : stop;
       }),
@@ -293,7 +297,7 @@
     }, true);
   }
 
-  function routeCatalog(routes, workplace, { range, direction: onlyDirection, workType = "ALL" } = {}) {
+  function routeCatalog(routes, workplace, { range, direction: onlyDirection, initialDirection, workType = "ALL" } = {}) {
     const trips = routes.filter((trip) => trip.workplace === workplace && (!onlyDirection || trip.direction === onlyDirection)
       && matchesWorkType(trip, workType)
       && (!range || (trip.direction === "출근" ? trip.stops.some((stop) => matchesStopTime(stop, range, trip))
@@ -302,7 +306,15 @@
     trips.sort((a, b) => a.departure.localeCompare(b.departure) || a.name.localeCompare(b.name, "ko"));
     const node = (tag, label) => {
       const element = document.createElement(tag);
-      if (label) element.textContent = label;
+      if (typeof label === "string" && /\d\d:\d\d/.test(label)) {
+        for (const part of label.split(/(\d\d:\d\d)/)) {
+          if (!/^\d\d:\d\d$/.test(part)) { element.append(part); continue; }
+          const clock = document.createElement("time");
+          clock.style.whiteSpace = "nowrap";
+          clock.textContent = part;
+          element.append(clock);
+        }
+      } else if (label) element.textContent = label;
       return element;
     };
     const catalog = node("details");
@@ -331,6 +343,7 @@
         && ([trip.name, range ? "" : trip.uvis_card?.stop_summary].some((part) => normalize(part).includes(term))
           || trip.stops.some((stop) => matchesStopTime(stop, range, trip) && normalize(stop.name).includes(term))));
       count.textContent = `검색 결과 ${matches.length}회차`;
+      summary.textContent = `${workplace} ${serviceDay} ${direction.value} · ${matches.length}회차`;
       list.replaceChildren(...matches.map((trip) => {
         const item = node("details");
         const end = trip.uvis_card?.end_time;
@@ -367,6 +380,11 @@
         return item;
       }));
     };
+    if (initialDirection && !onlyDirection) {
+      direction.value = initialDirection;
+      summary.textContent = `${workplace} ${serviceDay} ${initialDirection} · ${trips.filter(t => t.direction === initialDirection).length}회차`;
+    }
+    if (onlyDirection) direction.value = onlyDirection;
     direction.addEventListener("change", update);
     query.addEventListener("input", update);
     catalog.addEventListener("toggle", () => {
@@ -479,7 +497,7 @@
     const boarding = time(stop.boarding_time);
     const eta = time(stop.eta);
     if (boarding) return `${boarding} ${direction === "퇴근" ? "사업장" : "기점"} 탑승 예정`;
-    if (stop.is_destination && eta) return `${eta} 사업장 도착 예정`;
+    if (stop.is_destination && eta) return `${eta} 정류장표 도착 예정`;
     if (direction === "셔틀" && eta) return `${eta} 정류장 도착 예정`;
     if (eta) return `${eta} ${direction === "퇴근" ? "하차" : "승차"} 예정`;
     return direction === "퇴근" ? "하차 시각 미제공" : "정류장 도착시각 미확인";
@@ -488,7 +506,7 @@
   function departureLabel(trip) {
     const end = time(trip.uvis_card?.end_time);
     const segment = trip.campus_segment ? " · 공동 운행편 중 천안 구간" : "";
-    return `${trip.direction === "퇴근" ? "사업장" : "기점"} 출발 ${trip.departure}${end ? " · 노선표 종료 " + end : ""}${segment}`;
+    return `${trip.direction === "퇴근" ? "사업장" : "기점"} 출발 ${trip.departure}${end ? " · UVIS 노선표 종료 " + end : ""}${segment}`;
   }
 
   function departureOption(trip) {
@@ -610,6 +628,7 @@
     }
   }
 
+  let helperConfirmed = false; // User confirmation for this tab only.
   function uvisVerification(entry, serviceDay, manualOnly = false) {
     const { trip, stop } = entry;
     const day = trip.service_day || serviceDay || "";
@@ -694,12 +713,8 @@
       const launch = document.createElement("a");
       launch.href = "intent://open#Intent;scheme=samsungshuttle-uvis;package=local.samsungshuttle.uvislauncher;end";
       launch.className = "uvis-app-link";
-      launch.textContent = "UVIS 앱 열기 · 직접 대조";
-      launch.addEventListener("click", () => { guide.open = true; });
-      summary.textContent = "UVIS 대조 기준";
-      guide.append(summary, reference, manual);
-      const copy = buttonForCopy();
       const company = {"삼성전자 천안":"삼성전자(온양/천안)", "천안":"삼성SDI(천안)", "기흥":"삼성SDI(기흥)"}[trip.workplace];
+      section.append(buttonForCopy());
       if (company && !action.disabled && ["출근","퇴근"].includes(trip.direction)) {
         const auto = launch.cloneNode(false);
         const data = {company, direction:trip.direction, day, route:trip.name,
@@ -707,10 +722,32 @@
           segment:!!trip.campus_segment, summary:summaryText};
         auto.href = launch.href.replace("open#", "open?trip=" + encodeURIComponent(JSON.stringify(data)) + "#");
         auto.textContent = "UVIS 정류장 자동 이동";
-        auto.onclick = () => { guide.open = true; };
-        section.append(auto);
+        const tools = document.createElement("details");
+        const heading = document.createElement("summary");
+        heading.textContent = "UVIS 정류장 자동 이동 설정";
+        const hint = document.createElement("p");
+        hint.textContent = "삼성통근버스와 별도 Android 도우미가 필요합니다. 보안 경고가 나오면 설치와 사용을 중단하세요. 앱 목록에서 ‘UVIS BUS 실행 도우미’를 열어 연결 상태를 확인하세요.";
+        const ready = document.createElement("button");
+        ready.type = "button";
+        ready.textContent = "도우미 연결됨을 확인했습니다";
+        ready.onclick = () => {
+          helperConfirmed = true;
+          tools.open = false;
+          ready.hidden = true;
+          section.prepend(auto);
+          auto.focus();
+        };
+        auto.addEventListener("click", () => {
+          status.textContent = "앱이 열리지 않으면 도우미 설치 및 연결 상태를 다시 확인하세요.";
+        });
+        tools.append(heading, hint, ready);
+        ready.hidden = helperConfirmed;
+        if (helperConfirmed) section.append(auto);
+        section.append(tools, status);
+      } else {
+        status.textContent = "이 회차는 자동 이동에 필요한 정보가 부족합니다.";
+        section.append(status);
       }
-      section.append(launch, copy, guide, status);
       return section;
     }
     function buttonForCopy() {

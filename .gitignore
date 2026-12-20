@@ -17,6 +17,7 @@
 !/docs/samsung-shuttle-helper-user-guide-1.7.63.pdf
 !/docs/samsung-shuttle-helper-user-guide-1.7.64.pdf
 !/docs/samsung-shuttle-helper-user-guide-1.7.65.pdf
+!/docs/samsung-shuttle-helper-user-guide-1.7.68.pdf
 
 !/src/
 /src/*
@@ -33,6 +34,7 @@
 
 !/tests/
 /tests/*
+!/tests/TripRequestTest.java
 !/tests/__init__.py
 !/tests/test_collector.py
 !/tests/test_extension.py

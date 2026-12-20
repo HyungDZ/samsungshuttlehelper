@@ -80,6 +80,8 @@ const ctx = {
 };
 const closeTo = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-6, `${value} != ${expected}`);
 vm.runInNewContext(script, ctx);
+ctx.location.hostname = "map.naver.com";
+attachFiber(raster, { current: { map } });
 requests[cameraRequest]();
 const initial = messages.at(-1);
 assert.equal(initial.lat, 36.83);
@@ -87,6 +89,7 @@ assert.equal(initial.lng, 127.12);
 closeTo(initial.zoom, 15);
 assert.equal(initial.x, 180);
 assert.equal(initial.y, 260);
+ctx.location.hostname = "m.map.naver.com";
 requests[panRequest]({ detail: '{"x":30,"y":-15}' });
 assert.deepEqual(movements, [new Point(7230, 43235)]);
 requests[panRequest]({ detail: '{"x":"30","y":-15}' });
@@ -128,6 +131,13 @@ const renderer = {
   off: (event) => { listeners.delete(event); return renderer; },
 };
 attachFiber(container, {});
+attachFiber(container, { current: renderer });
+connect();
+assert.equal(messages.at(-1).zoom, 14);
+canvas = null;
+connect();
+canvas = { ...createElement(), closest: () => container };
+attachFiber(container, {});
 container.__reactFiber$test.return.memoizedState.next = { memoizedState: { map: { getMapbox: () => renderer } } };
 connect();
 assert.equal(messages.at(-1).zoom, 14);
@@ -136,11 +146,19 @@ requests[panRequest]({ detail: '{"x":-20,"y":40}' });
 assert.deepEqual(movements.at(-1), new Point(130, 240));
 pitch = 30;
 listeners.get("render")();
+assert.equal(messages.at(-1).blocked, true);
+canvas = null;
+connect();
 assert.equal(messages.at(-1), null);
+canvas = { ...createElement(), closest: () => container };
+connect();
+assert.equal(messages.at(-1).blocked, true);
 requests[panRequest]({ detail: '{"x":-20,"y":40}' });
 assert.equal(movements.length, 2);
 
 pitch = 0;
+listeners.get("render")();
+assert.equal(messages.at(-1).zoom, 14);
 ctx.location = {
   hostname: "fin.land.naver.com", pathname: "/map", search: "?layer=selected",
   href: "https://fin.land.naver.com/map?layer=selected",

@@ -13,9 +13,10 @@
       for (let i = 0; hook && i < 64; i++, hook = hook.next) {
         const state = hook.memoizedState;
         for (const value of Array.isArray(state) ? state : [state]) {
-          const map = value?.map ?? value?.current ?? value;
-          const match = matches(map);
-          if (match) return match;
+          for (const map of [value, value?.current, value?.map, value?.current?.map]) {
+            const match = matches(map);
+            if (match) return match;
+          }
         }
       }
     }
@@ -73,13 +74,20 @@
   let read, pan, dispose;
   let vectorMap;
   let property, propertyKey, propertyLayer, lastProperty;
-  const update = () => send(read?.() ?? null);
+  // A connected but unsupported view must suppress URL-based pins.
+  const blocked = { blocked: true };
+  const update = () => send(read ? read() ?? blocked : null);
 
   function connect() {
     const canvas = [...document.querySelectorAll(".mapboxgl-map canvas.mapboxgl-canvas, .maplibregl-map canvas.maplibregl-canvas")].find(visible);
-    const maps = location.hostname === "m.map.naver.com" ? window.naver?.maps : null;
+    const maps = /^(m\.)?map\.naver\.com$/.test(location.hostname) ? window.naver?.maps : null;
     const raster = !canvas && maps?.LatLng && maps.Event
-      ? [...document.querySelectorAll('[class*="_mapBase_"]')].find(visible) : null;
+      ? [...document.querySelectorAll('[class*="_mapBase_"], #map, #mapRoot')].find(el => visible(el)
+        && findRaster(el)) : null;
+    function findRaster(el) {
+      return findMap(el, candidate => typeof candidate?.getElement === "function"
+        && typeof candidate.getProjection === "function" && candidate.getElement() === el ? candidate : null);
+    }
     const element = canvas || raster;
     if (element && surface === element) {
       update();
@@ -92,8 +100,10 @@
     }
     if (canvas) {
       const renderer = findMap(canvas.closest(".mapboxgl-map, .maplibregl-map"), (map) => {
-        const candidate = typeof map?.getMapbox === "function" ? map.getMapbox() : null;
-        return candidate?.getCanvas?.() === canvas ? candidate : null;
+        const candidate = typeof map?.getMapbox === "function" ? map.getMapbox() : map;
+        return typeof candidate?.getCanvas === "function" && candidate.getCanvas() === canvas
+          && ["getPitch", "getCenter", "project", "getZoom", "getBearing", "on", "off"]
+            .every(key => typeof candidate[key] === "function") ? candidate : null;
       });
       if (!renderer) return;
       vectorMap = renderer;
@@ -105,8 +115,7 @@
       renderer.on("render", update).on("resize", update);
       dispose = () => renderer.off("render", update).off("resize", update);
     } else if (raster) {
-      const map = findMap(raster, (candidate) => typeof candidate?.getElement === "function"
-        && typeof candidate.getProjection === "function" && candidate.getElement() === raster ? candidate : null);
+      const map = findRaster(raster);
       if (!map) return;
       read = () => readRaster(map, raster, maps.LatLng);
       pan = (x, y) => {
@@ -208,7 +217,7 @@
     connectAndReadProperty();
   });
   window.addEventListener("samsung-shuttle-pan-map", (event) => {
-    if (!pan || !surface.isConnected || !lastCamera || lastCamera === "null") return;
+    if (!pan || !surface.isConnected || !lastCamera || lastCamera === "null" || lastCamera === JSON.stringify(blocked)) return;
     let offset;
     try { offset = JSON.parse(event.detail); } catch (_) { return; }
     if (![offset?.x, offset?.y].every((value) => Number.isInteger(value) && Math.abs(value) < 2 ** 24)) return;

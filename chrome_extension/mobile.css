@@ -97,6 +97,7 @@ header { flex-shrink: 0; justify-content: space-between; padding: 5px 12px; bord
 .has-selection .body > * { margin-block: 0 8px; }
 .has-selection .body-title { font-size: 1em; }
 .has-selection .trip-name { overflow-wrap: anywhere; }
+.clock { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .trip-picker {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

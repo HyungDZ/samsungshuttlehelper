@@ -95,6 +95,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   let origin = null;
   let propertyOrigin = null;
   let camera = null;
+  let fallbackCamera = null;
   let query = "";
   let stop = null;
   let entry = null;
@@ -142,7 +143,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
-    if (text) node.textContent = text;
+    if (typeof text === "string" && ["p", "h3", "button"].includes(tag) && /\d\d:\d\d/.test(text)) {
+      for (const part of text.split(/(\d\d:\d\d)/)) {
+        node.append(/^\d\d:\d\d$/.test(part) ? element("time", part, "clock") : part);
+      }
+    } else if (text) node.textContent = text;
     if (className) node.className = className;
     return node;
   }
@@ -287,6 +292,18 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       const eta = element("p", model.timeLabel(direction, trip, entry.stop), "time");
       body.append(eta, element("p", `${dayView.service_day || schedule.service_day || "평일"} 시간표 기준 · ${model.departureLabel(trip)}`, "hint"));
       const ordered = model.orderedEntries(stop, workType, timeRange);
+      body.append(element("p", trip.name, "trip-name"));
+      if (trip.panel_date) body.append(element("p", `UVIS 화면 수집일 ${trip.panel_date} · 실시간 운행 정보가 아닙니다.`, "hint"));
+      if (direction === "출근" && trip.stops.at(-1)?.is_destination) {
+        const last = trip.stops.at(-1);
+        const end = trip.uvis_card?.end_time;
+        if (last.eta && last.eta !== end) {
+          const mins = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+          const diff = end && Math.abs((mins(last.eta) - mins(end) + 2160) % 1440 - 720);
+          body.append(element("p", `정류장표 · ${last.name} 도착 예정 ${last.eta}${diff ? " · 노선표와 " + diff + "분 차이. UVIS에서 확인하세요." : ""}`, "hint"));
+        }
+      }
+      body.append(model.uvisVerification(entry, dayView.service_day || schedule.service_day, standalone));
       if (ordered.length > 1) {
         const label = element("label", "출발시간 선택", "trip-picker");
         const select = element("select");
@@ -307,13 +324,9 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         });
         label.append(select);
         body.append(label);
-      } else body.append(element("p", trip.name, "trip-name"));
+      }
       const connection = model.routeConnectionMessage(geometry, entry.stop.order);
       if (connection) body.append(element("p", connection, "hint route-status"));
-      if (direction === "출근" && trip.stops.at(-1)?.eta) {
-        const last = trip.stops.at(-1);
-        body.append(element("p", `${last.eta} ${last.name} 도착 예정`));
-      }
       if (!standalone && geometry.segments.length) {
         const help = element("details");
         help.append(element("summary", "정류장 연결선"), element("p", model.routeHelp, "hint"));
@@ -339,6 +352,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       body.append(details);
     }
     const location = entry?.stop || stop;
+    if (direction === "출근" && !location.is_destination) return;
     const action = location.is_destination ? "사업장 도착" : direction === "출근" ? "승차" : "하차";
     renderLocation(body, location, action, `${action} 위치`);
     if (model.hasDifferentRepresentative(stop, location)) {
@@ -347,7 +361,6 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         element("p", `위도 ${stop.point.lat.toFixed(6)} · 경도 ${stop.point.lng.toFixed(6)}`, "hint"));
       body.append(details);
     }
-    if (entry) body.append(model.uvisVerification(entry, dayView.service_day || schedule.service_day, standalone));
   }
 
   function getStops(dir) {
@@ -396,6 +409,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const mapStatus = element("div", null, "map-status");
     mapStatus.setAttribute("role", "status");
     mapStatus.append(cameraStatus);
+    if (isMap) mapStatus.append(button("지도 다시 연결", () => {
+      window.dispatchEvent(new Event("samsung-shuttle-camera-request"));
+      if (!cameraReported) refreshMapFallback();
+      syncCameraControls();
+    }));
     if (!standalone && !dayView.timetableOnly) body.append(mapStatus, cameraRecovery);
 
     const conditions = stop ? element("details", null, "conditions") : body;
@@ -461,6 +479,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     basis.append(element("span", `조회 기준 · ${origin?.title || "위치 미확인"}`));
     if (!standalone) basis.append(refreshOrigin, selectOrigin);
     if (!dayView.timetableOnly) conditions.append(basis);
+    if (isMap && !standalone && !dayView.timetableOnly) conditions.append(element("p", "", "pin-count hint"));
     const sets = {};
     pinTargets = [];
     if (!workplace) conditions.append(element("p", "사업장을 선택하면 평일 출퇴근 시간표를 볼 수 있습니다.", "hint"));
@@ -481,7 +500,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       let catalog;
       if (!stop) {
         catalog = model.routeCatalog(trips, workplace, {
-          range: timeRange, direction: timeRange ? direction : "", workType,
+          range: timeRange, direction: timeRange ? direction : "", initialDirection: direction, workType,
         });
 
       }
@@ -575,6 +594,9 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const unavailable = !camera && !propertyOrigin;
     const status = panel.querySelector(".map-status");
     if (!status || dayView?.infoOnly) return;
+    if (isMap && unavailable) status.querySelector(".camera-status").textContent = fallbackCamera
+      ? "지도 주소 기준 추정 위치입니다. 지도를 움직인 뒤 핀 위치가 다르면 다시 연결하세요."
+      : "지도 중심과 확대율을 읽지 못했습니다. 지도를 평면으로 돌리고 다시 연결하거나 페이지를 새로고침하세요.";
     if (status.hidden !== !unavailable) status.hidden = !unavailable;
     const recovery = panel.querySelector(".camera-recovery");
     const choose = panel.querySelector(".choose-origin");
@@ -641,19 +663,46 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     drawPins();
   }
 
+  // URL centers are suitable for approximate pins only. Never use them for tap picking.
+  let cameraReported = false;
+  let fallbackKey = "";
+  function refreshMapFallback() {
+    if (cameraReported || document.hidden) return;
+    const point = engine.parseCoordsFromNaverUrl(location.href);
+    const params = new URL(location.href).searchParams;
+    const c = params.get("c")?.split(",");
+    const valid = point?.source?.startsWith("naver_map_") && Number(c?.[2]) === point.zoom
+      && point.zoom > 0 && point.zoom <= 22 && !Number(c[3]) && !Number(c[4]);
+    const rect = valid && [...document.querySelectorAll(
+      "canvas.mapboxgl-canvas, canvas.maplibregl-canvas, [class*='_mapBase_'], #map"
+    )].map(el => el.getBoundingClientRect()).filter(r => r.width >= 200 && r.height >= 200
+      && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)
+      .sort((a,b) => b.width*b.height - a.width*a.height)[0];
+    const next = rect ? { ...point, angle: 0, left: rect.left, top: rect.top,
+      width: rect.width, height: rect.height, x: rect.width/2, y: rect.height/2 } : null;
+    const key = JSON.stringify(next);
+    if (key === fallbackKey) return;
+    fallbackKey = key;
+    fallbackCamera = next;
+    syncCameraControls();
+    drawPins();
+  }
   function drawPins() {
-    pins.hidden = !camera || Boolean(root.querySelector(".point-picker"));
+    const view = camera || fallbackCamera;
+    const count = isMap && !panel.hidden && panel.querySelector(".pin-count");
+    pins.hidden = !view || Boolean(root.querySelector(".point-picker"));
     if (pins.hidden) {
+      if (count) count.hidden = true;
       const focused = markers.contains(root.activeElement);
       if (focused) (panel.hidden ? launcher : panel.querySelector(".body-title, button"))?.focus();
       return;
     }
-    const project = engine.cameraProjection(camera);
-    model.drawRoute(routeCanvas, geometry.segments, direction, project, camera.width, camera.height);
+    const project = engine.cameraProjection(view);
+    model.drawRoute(routeCanvas, geometry.segments, direction, project, view.width, view.height);
     const groups = [];
     for (const { target, routeStop } of mapTargets) {
       const { x, y } = project(routeStop?.point || target.point);
-      if (x < 0 || y < 0 || x > camera.width || y > camera.height) continue;
+      if (x < 0 || y < 0 || x > view.width || y > view.height) continue;
       const group = groups.find((item) => Math.hypot(item.x - x, item.y - y)
         < (routeStop || item.onRoute ? 1 : 48));
       if (group) {
@@ -664,10 +713,18 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         groups.push({ x, y, targets: [target], orders: [...(routeStop?.orders || [])], onRoute: Boolean(routeStop) });
       }
     }
-    pins.style.left = `${camera.left}px`;
-    pins.style.top = `${camera.top}px`;
-    pins.style.width = `${camera.width}px`;
-    pins.style.height = `${camera.height}px`;
+    pins.style.left = `${view.left}px`;
+    pins.style.top = `${view.top}px`;
+    pins.style.width = `${view.width}px`;
+    pins.style.height = `${view.height}px`;
+    if (count) {
+      count.hidden = false;
+      const message = (camera ? "지도 연결됨 · " : "주소 기준 추정 · ") + (groups.length
+        ? `정류장 ${groups.reduce((n, g) => n + g.targets.length, 0)}곳 · 핀 ${groups.length}개`
+        : mapTargets.length ? "이 화면에는 핀이 없습니다. 지도를 축소하거나 이동하세요."
+        : "선택한 조건에 표시할 정류장 좌표가 없습니다.");
+      if (count.textContent !== message) count.textContent = message;
+    }
     const present = new Set();
     for (const { x, y, targets, orders } of groups) {
       const key = JSON.stringify([workplace, direction, ...targets.map(({ id }) => id)]);
@@ -703,9 +760,12 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   }
 
   if (!standalone) window.addEventListener("samsung-shuttle-map-camera", (event) => {
+    cameraReported = event.detail !== "null";
+    fallbackKey = "";
+    fallbackCamera = null;
     const wasAvailable = Boolean(camera);
     camera = model.readCamera(event.detail);
-    if (Boolean(camera) !== wasAvailable) syncCameraControls();
+    if (Boolean(camera) !== wasAvailable || !camera) syncCameraControls();
     drawPins();
   });
   if (!standalone && !isMap) window.addEventListener("samsung-shuttle-property-origin", (event) => {
@@ -742,6 +802,10 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   });
   if (!standalone) {
     window.dispatchEvent(new Event("samsung-shuttle-camera-request"));
+    if (isMap) {
+      refreshMapFallback();
+      setInterval(refreshMapFallback, 350);
+    }
     trackShuttlePinTaps(pins, "button", ".pin-dot");
   }
   await loadAssets();

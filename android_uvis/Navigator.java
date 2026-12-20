@@ -13,14 +13,12 @@ public final class Navigator extends AccessibilityService implements Runnable {
     static Navigator active;
     final Handler handler=new Handler(Looper.getMainLooper());
     JSONObject request;
+    long deadline;
     int stage,steps,order;
     int waits, taps, picks;
     String lastRow;
-    void trace(String event){
-        android.util.Log.i("ShuttleNav","step="+stage+" tick="+steps+" "+event);
-    }
-    void awaitScreen(String reason){
-        trace(reason);
+    void awaitScreen(){
+
         check(++waits<=6);
     }
     AccessibilityNodeInfo root;
@@ -29,11 +27,12 @@ public final class Navigator extends AccessibilityService implements Runnable {
     public void onInterrupt(){stop("");}
     public void onDestroy(){stop("");active=null;super.onDestroy();}
     void begin(JSONObject j){
-        stop(""); request=j;stage=steps=waits=taps=picks=0;lastRow=null;
+        stop(""); request=j;
+        deadline=SystemClock.elapsedRealtime()+90000;stage=steps=waits=taps=picks=0;lastRow=null;
         handler.postDelayed(this,2300);
     }
     void stop(String msg){
-        handler.removeCallbacks(this);request=null;root=null;
+        handler.removeCallbacks(this);request=null;root=null;lastRow=null;
         if(!msg.isEmpty())Toast.makeText(this,msg,Toast.LENGTH_LONG).show();
     }
     String q(String k){return request.optString(k);}
@@ -63,23 +62,41 @@ public final class Navigator extends AccessibilityService implements Runnable {
     }
     void scroll(String id){
         List<AccessibilityNodeInfo> list=nodes(root,id);
-        if(list.isEmpty()){awaitScreen("rows loading");return;}
+        if(list.isEmpty()){awaitScreen();return;}
         AccessibilityNodeInfo n=list.get(0);
         while(n!=null&&!n.isScrollable())n=n.getParent();
         check(n!=null&&n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD));
     }
     public void run(){
         try{
+            if(request==null)return;
+            if(SystemClock.elapsedRealtime()>=deadline ||
+                    getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()
+                    || !getSystemService(PowerManager.class).isInteractive()){
+                stop("화면 잠금 또는 시간 초과로 이동을 중단했습니다.");return;
+            }
             root=getRootInActiveWindow();
             check(++steps<=90);
-            if(root==null)awaitScreen("window loading");
+            if(root==null)awaitScreen();
             else {
-                check(APP.contentEquals(root.getPackageName()));
+                if(!APP.contentEquals(root.getPackageName())){
+                    stop("다른 화면으로 전환되어 이동을 중단했습니다.");return;
+                }
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("만료")) {
+                    String message = text(node);
+                    if (message.contains("만료") && (message.contains("접속") ||
+                            message.contains("로그인") || message.contains("세션"))) {
+                        stop("UVIS 접속이 만료됐습니다. 다시 로그인한 뒤 헬퍼에서 같은 회차로 재시도하세요.");
+                        return;
+                    }
+                }
+                int previous=stage;
                 step();
+                if(stage!=previous)waits=0;
             }
             root=null;
             if(request!=null)handler.postDelayed(this,1900);
-        }catch(Exception e){trace("stop "+e.getClass().getSimpleName());stop("UVIS 화면 확인 필요 · "+stage+"단계에서 중단");}
+        }catch(Exception e){stop("UVIS 화면 확인 필요 · "+stage+"단계에서 중단");}
     }
     AccessibilityNodeInfo tab(AccessibilityNodeInfo n){
         if(n==null)return null;
@@ -169,7 +186,7 @@ public final class Navigator extends AccessibilityService implements Runnable {
             click(get("btn_search"),5);break;
         case 5:
             if(text(get("tvMessage")).contains("조회된 결과가 없습니다")){
-                click(get("btnConfirm"),5);break;
+                stop("조회된 회차가 없습니다. 운행일과 노선명을 확인하세요.");break;
             }
             check(text(get("tvBusType")).contains(dir));
             AccessibilityNodeInfo day=tab(root);
@@ -178,68 +195,95 @@ public final class Navigator extends AccessibilityService implements Runnable {
             AccessibilityNodeInfo hit=null;
             for(AccessibilityNodeInfo card:nodes(root,"lLayout_item")){
                 if(!text(get(card,"tvRouteName")).equals(q("route"))||!text(get(card,"tvStartTime")).equals(dep))continue;
-                check(hit==null);
                 String[] names=text(get(card,"txtStationList")).split(",");
                 List<String> kept=new ArrayList<>();
-                order=0;
+                int candidateOrder=0;
                 for(int i=0;i<names.length;i++){
                     String name=names[i].trim();
                     if(request.optBoolean("segment")&&name.matches("^(온양|아산)캠퍼스.*"))continue;
                     kept.add(name);
-                    if(kept.size()==request.optInt("order")&&name.equals(q("stop")))order=i+1;
+                    if(kept.size()==request.optInt("order"))candidateOrder=i+1;
                 }
-                check(order>0&&android.text.TextUtils.join(",",kept).replace(" ","").equals(q("summary").replace(" ","")));
+                // Commas inside station names are not stop boundaries. Verify the
+                // exact name against the numbered list before tapping any row.
+                if(candidateOrder<=0||!android.text.TextUtils.join(",",kept).replace(" ","").equals(q("summary").replace(" ","")))continue;
+                if(hit!=null){
+                    stop("노선명, 출발 시각, 정류장 목록이 같은 회차가 여러 개입니다. UVIS에서 직접 선택하세요.");
+                    return;
+                }
+                order=candidateOrder;
                 hit=get(card,"btnShowRoute");check(hit!=null);
             }
             if(hit==null)scroll("btnShowRoute");else click(hit,6);
             break;
         case 6:
-            if(!root.refresh()||get("btnRouteList")==null){awaitScreen("detail loading");break;}
+            if(!root.refresh()||get("btnRouteList")==null){awaitScreen();break;}
             if(!text(get("tvRouteName")).equals(q("route"))){
-                awaitScreen("waiting for exact route title");break;
+                awaitScreen();break;
             }
             if(lastRow==null){
                 lastRow="detail";
-                trace("detail ready");break;
+                break;
             }
             try{click(get("btnRouteList"),7);lastRow=null;}
-            catch(IllegalStateException ex){awaitScreen("list button unavailable");}
+            catch(IllegalStateException ex){awaitScreen();}
             break;
         case 7:
-            if(!root.refresh()){awaitScreen("stale list");break;}
+            if(!root.refresh()){awaitScreen();break;}
             List<AccessibilityNodeInfo> rows=nodes(root,"txtTop");
-            if(rows.isEmpty()){awaitScreen("list loading");break;}
+            if(rows.isEmpty()){awaitScreen();break;}
             AccessibilityNodeInfo picker=get("spinStartTime");
             if(picker!=null&&!dep.equals(text(get(picker,"android:id/text1")))){
-                if(get(picker,"android:id/text1")==null){awaitScreen("departure loading");break;}
+                if(get(picker,"android:id/text1")==null){awaitScreen();break;}
                 check(++picks<=2);click(picker,8);break;
             }
             for(AccessibilityNodeInfo row:rows){
                 if(text(row).replace(" ","").equals(order+"."+q("stop").replace(" ",""))){
                     String key=text(row);
-                    if(!key.equals(lastRow)){lastRow=key;trace("row found");return;}
+                    if(!key.equals(lastRow)){lastRow=key;return;}
                     check(++taps<=3);
-                    if(!row.refresh()||!key.equals(text(row))){awaitScreen("row changed");return;}
-                    try{click(row,9);trace("row clicked");}
-                    catch(IllegalStateException ex){awaitScreen("click rejected");}
+                    if(!row.refresh()||!key.equals(text(row))){awaitScreen();return;}
+                    try{click(row,9);}
+                    catch(IllegalStateException ex){awaitScreen();}
                     return;
                 }
             }
-            if(lastRow!=null){awaitScreen("row missing");break;}
+            if(lastRow!=null){awaitScreen();break;}
             scroll("txtTop");break;
         case 8:
-            AccessibilityNodeInfo option=exact(dep);
-            if(option==null){awaitScreen("departure options");break;}
-            click(option,7);break;
+            AccessibilityNodeInfo option=null, first=null;
+            for(AccessibilityNodeInfo item:nodes(root,"android:id/text1")){
+                if(!item.isVisibleToUser()||!text(item).matches("[0-9]{2}:[0-9]{2}"))continue;
+                if(first==null)first=item;
+                if(dep.equals(text(item))){
+                    if(option!=null){stop("출발 시각 "+dep+"이 여러 개입니다. UVIS에서 직접 선택하세요.");return;}
+                    option=item;
+                }
+            }
+            if(first==null||get("spinStartTime")!=null){awaitScreen();break;}
+            if(option!=null){click(option,7);break;}
+            boolean earlier=dep.compareTo(text(first))<0;
+            while(first!=null&&!first.isScrollable())first=first.getParent();
+            if(first==null||!first.performAction(earlier ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                                                        : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+                stop("출발 시각 "+dep+"을 찾지 못했습니다. UVIS에서 회차를 확인하세요.");
+            break;
         case 9:
             if(!nodes(root,"txtTop").isEmpty()){
-                awaitScreen("list still open");
+                awaitScreen();
                 stage=7;break;
             }
-            if(get("btnRouteList")==null){awaitScreen("map loading");break;}
+            if(get("btnRouteList")==null){awaitScreen();break;}
             check(get("btnRouteList")!=null&&text(get("tvRouteName")).equals(q("route")));
-            trace("map opened");
-            stop(order+"번 "+q("stop")+" 선택 완료");break;
+
+            AccessibilityNodeInfo selected=get("tvSearchString");
+            if(selected!=null && selected.isVisibleToUser() && !text(selected).isEmpty()){
+                boolean same=text(selected).replace(" ","").equals(q("stop").replace(" ",""));
+                stop(same ? "지도 정류장명 일치 · "+order+"번 "+q("stop")
+                          : "지도 표시명과 요청한 정류장이 다릅니다. 직접 대조하세요.");
+            }else if(waits<3)awaitScreen();
+            else stop("노선 지도 열림 · "+order+"번 "+q("stop")+" 선택 여부를 확인하세요.");
+            break;
         }
     }
 }

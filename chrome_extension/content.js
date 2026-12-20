@@ -100,7 +100,9 @@
   const expandedStations = new Set();
 
   const isNaverMapHost = () => /^(m\.)?map\.naver\.com$/.test(location.hostname);
-  const isMobileViewport = () => window.innerWidth <= 768 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isMobileViewport = () => window.innerWidth <= 768 || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || navigator.userAgentData?.platform === "Android"
+    || (navigator.maxTouchPoints > 0 && /^Linux arm/i.test(navigator.platform));
   const getUA = () => navigator.userAgent || "";
 
   async function loadMasterData(assets) {
