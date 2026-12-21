@@ -63,13 +63,38 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   root.append(css);
   const pins = document.createElement("div");
   pins.className = "pins";
+  let mapRoot = null;
+  let mapCss = null;
   const routeCanvas = element("canvas", null, "route-line");
   routeCanvas.setAttribute("aria-hidden", "true");
   const markers = element("div");
   pins.append(routeCanvas, markers);
   const launcherLabel = standalone ? "시간표 열기" : isMap ? "주변 통근버스" : "이 위치에서 통근";
-  const launcher = button(launcherLabel, open);
-  launcher.className = "launcher";
+  const launcher = button(standalone ? launcherLabel : "통근", open);
+  if (!standalone) {
+    let drag, moved = false;
+    launcher.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const box = launcher.getBoundingClientRect();
+      moved = false;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, box };
+      launcher.setPointerCapture(event.pointerId);
+    });
+    launcher.addEventListener("pointermove", event => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 8) return;
+      moved = true;
+      launcher.style.setProperty("--launcher-x", `${drag.box.left + dx}px`);
+      launcher.style.setProperty("--launcher-y", `${drag.box.top + dy}px`);
+    });
+    launcher.addEventListener("lostpointercapture", () => { drag = null; });
+    launcher.addEventListener("click", event => {
+      if (moved && event.detail) event.stopImmediatePropagation();
+    }, true);
+  }
+  launcher.className = standalone ? "launcher standalone" : "launcher";
+  launcher.setAttribute("aria-label", launcherLabel);
   launcher.setAttribute("aria-expanded", "false");
   launcher.setAttribute("aria-controls", "shuttle-sheet");
   const panel = document.createElement("section");
@@ -117,7 +142,10 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       const assets = standalone ? await loadLocalAssets()
         : bundled ? { css: bundled.css, master: bundled.read() }
         : await bounded(api?.runtime?.sendMessage?.({ type: "shuttle-local-assets" }), 5000);
-      if (assets?.css) css.textContent = assets.css;
+      if (assets?.css) {
+        css.textContent = assets.css;
+        if (mapCss) mapCss.textContent = assets.css;
+      }
       schedule = null;
       if (saved.customShuttleMaster) {
         try { schedule = model.scheduleFor(saved.customShuttleMaster); }
@@ -164,16 +192,27 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     return point && { lat: point.lat, lng: point.lng, title: "지도 중심 기준" };
   }
 
+  let closedView;
+  function viewKey() {
+    return JSON.stringify([workplace, day, direction, workType, timeRange, origin, stop?.id, query]);
+  }
   function open() {
     origin ??= propertyOrigin || mapOrigin();
     panel.hidden = false;
     launcher.hidden = true;
     launcher.setAttribute("aria-expanded", "true");
     render();
-    focusBody(stop ? ".body-title" : loadState === "error" ? ".retry-assets" : ".workplace, .body-title");
+    focusBody(stop ? ".body-title" : loadState === "error" ? ".retry-assets" : ".shortcut button, .workplace, .body-title");
+    if (closedView?.key === viewKey()) {
+      setExpanded(closedView.expanded);
+      panel.querySelector(".body").scrollTop = closedView.scroll;
+    }
+    closedView = null;
   }
 
   function close() {
+    closedView = { key: viewKey(), scroll: panel.querySelector(".body")?.scrollTop || 0,
+      expanded: panel.classList.contains("is-expanded") };
     setExpanded(false);
     panel.hidden = true;
     launcher.hidden = false;
@@ -376,7 +415,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const header = element("header");
     const actions = element("div", null, "sheet-actions");
     actions.append(ShuttleFeedback.button(), button(stop ? "접기" : "닫기", close));
-    header.append(stop ? button("목록으로", returnToList) : element("strong", "통근버스"), actions);
+    header.append(stop ? button("목록으로", returnToList) : element("strong", workplace ? model.workplaceLabel(workplace) : "통근버스"), actions);
     launcher.setAttribute("aria-label", stop ? `${stop.name} · ${direction} 상세 펼치기` : launcherLabel);
     const body = element("div", null, "body");
     if (loadState !== "ready") {
@@ -517,6 +556,8 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         tab.append(show);
       }
       if (!direction) {
+        const shortcuts = element("div", null, "shortcuts");
+        body.prepend(shortcuts, tab);
         body.append(element("p", dayView.timetableOnly ? model.timetableNotice : model.recommendationScope, "hint"));
         for (const dir of ["출근", "퇴근"]) {
           const hit = sets[dir].nearby[0];
@@ -525,8 +566,15 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
             else { direction = dir; resetSelection(); render(); panel.querySelector(".stop-search input")?.focus(); }
           });
           shortcut.dataset.listKey = dir;
-          body.append(shortcut);
-          if (hit) body.append(element("p", stopCaption(hit, dir), "hint"));
+          const row = element("div", null, "shortcut");
+          row.append(shortcut);
+          if (hit) {
+            const choice = model.chooseEntry(hit, workType, recentTrip, timeRange);
+            const at = choice && (dir === "출근" ? model.stopTime(choice.stop) : choice.trip.departure);
+            row.append(element("span", at ? `${dir === "출근" ? "승차" : "출발"} ${at}` : "시각 미제공"));
+            row.append(element("small", stopCaption(hit, dir)));
+          }
+          shortcuts.append(row);
         }
         const go = sets["출근"].nearby[0], off = sets["퇴근"].nearby[0];
         if (go && off && engine.haversineM(go.point.lat, go.point.lng, off.point.lat, off.point.lng) <= 300) {
@@ -538,14 +586,17 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         const listing = sets[direction];
         pinTargets = listing.nearby.slice(0, 3);
         if (!stop && collision) {
-          body.append(element("h3", "가까이 표시된 정류장"));
-          for (const candidate of collision) renderStop(body, candidate, "collision");
-          body.append(button("목록으로", () => { collision = null; render(); }));
+          const choices = element("div", null, "nearby-results");
+          choices.append(element("h3", "가까이 표시된 정류장"));
+          for (const candidate of collision) renderStop(choices, candidate, "collision");
+          choices.append(button("목록으로", () => { collision = null; render(); }));
+          body.prepend(choices);
         } else if (!stop) {
           const title = element("h3", "근처 정류장", "body-title");
           title.tabIndex = -1;
           const nearby = element("div", null, "nearby-results");
-          if (!dayView.timetableOnly) tab.after(nearby);
+          if (!dayView.timetableOnly && listing.nearby.length) body.prepend(tab, nearby);
+          else if (!dayView.timetableOnly) tab.after(nearby);
           nearby.append(title);
           if (!listing.nearby.length && origin) nearby.append(element("p", timeRange
             ? "선택한 시간대에 맞는 정류장이 3km 안에 없어요."
@@ -687,16 +738,32 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     syncCameraControls();
     drawPins();
   }
+  // The property map extends behind the filters and draggable listing sheet.
+  // Stack the route with the map, leaving only our own controls at page level.
+  function attachPropertyPins(map) {
+    if (!mapRoot) {
+      const layer = document.createElement("div");
+      layer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0";
+      mapRoot = layer.attachShadow({ mode: "closed" });
+      mapCss = css.cloneNode(true);
+      pins.style.position = "absolute";
+      pins.addEventListener("click", event => event.stopPropagation());
+      mapRoot.append(mapCss, pins);
+    }
+    if (mapRoot.host.parentNode !== map) map.append(mapRoot.host);
+  }
+
   function drawPins() {
     const view = camera || fallbackCamera;
     const count = isMap && !panel.hidden && panel.querySelector(".pin-count");
     pins.hidden = !view || Boolean(root.querySelector(".point-picker"));
     if (pins.hidden) {
       if (count) count.hidden = true;
-      const focused = markers.contains(root.activeElement);
+      const focused = markers.contains((mapRoot || root).activeElement);
       if (focused) (panel.hidden ? launcher : panel.querySelector(".body-title, button"))?.focus();
       return;
     }
+    const bounds = mapRoot?.host.getBoundingClientRect();
     const project = engine.cameraProjection(view);
     model.drawRoute(routeCanvas, geometry.segments, direction, project, view.width, view.height);
     const groups = [];
@@ -713,8 +780,8 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         groups.push({ x, y, targets: [target], orders: [...(routeStop?.orders || [])], onRoute: Boolean(routeStop) });
       }
     }
-    pins.style.left = `${view.left}px`;
-    pins.style.top = `${view.top}px`;
+    pins.style.left = `${view.left - (bounds?.left ?? 0)}px`;
+    pins.style.top = `${view.top - (bounds?.top ?? 0)}px`;
     pins.style.width = `${view.width}px`;
     pins.style.height = `${view.height}px`;
     if (count) {
@@ -753,7 +820,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     }
     for (const [key, marker] of mapButtons) {
       if (present.has(key)) continue;
-      if (root.activeElement === marker) (panel.hidden ? launcher : panel.querySelector(".body-title, button"))?.focus();
+      if ((mapRoot || root).activeElement === marker) (panel.hidden ? launcher : panel.querySelector(".body-title, button"))?.focus();
       marker.remove();
       mapButtons.delete(key);
     }
@@ -765,6 +832,10 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     fallbackCamera = null;
     const wasAvailable = Boolean(camera);
     camera = model.readCamera(event.detail);
+    if (camera) {
+      const map = event.target.closest?.(".mapboxgl-map, .maplibregl-map") || (isMap && event.target.matches?.('[class*=_mapBase_], #map, #mapRoot') ? event.target : null);
+      if (map) attachPropertyPins(map);
+    }
     if (Boolean(camera) !== wasAvailable || !camera) syncCameraControls();
     drawPins();
   });

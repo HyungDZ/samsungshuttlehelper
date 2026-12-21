@@ -28,7 +28,10 @@
     const detail = JSON.stringify(camera);
     if (detail === lastCamera) return false;
     lastCamera = detail;
-    window.dispatchEvent(new CustomEvent(EVENT, { detail }));
+    // Let the mobile property overlay identify the exact canvas, even with
+    // several maps mounted. Camera loss must still reach window after removal.
+    const target = surface?.isConnected ? surface : window;
+    target.dispatchEvent(new CustomEvent(EVENT, { detail, bubbles: true }));
     return true;
   }
 

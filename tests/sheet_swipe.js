@@ -40,7 +40,7 @@ assert.ok(!click(1));
 
 pointer("pointerdown", 100, 600);
 pointer("pointermove", 101, 540);
-assert.equal(styles.get("--sheet-drag-y"), "-28px");
+assert.equal(styles.get("--sheet-drag-y"), "-60px");
 pointer("pointercancel", 101, 540);
 assert.equal(styles.size, 0);
 assert.equal(classes.size, 0);

@@ -272,7 +272,7 @@
         gesture.dragging = true;
         panel.classList.add("sheet-dragging");
       }
-      panel.style.setProperty("--sheet-drag-y", `${Math.max(-28, dy)}px`);
+      panel.style.setProperty("--sheet-drag-y", `${dy}px`);
     });
 
     function finish(event) {

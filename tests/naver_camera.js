@@ -18,6 +18,11 @@ const rect = { left: 10, top: 70, width: 360, height: 520 };
 const pane = { left: -7010, top: -42920 };
 const createElement = () => ({
   isConnected: true,
+  dispatchEvent(event) {
+    assert.equal(this, canvas || raster);
+    assert.equal(event.bubbles, true);
+    ctx.window.dispatchEvent(event);
+  },
   clientWidth: rect.width, clientHeight: rect.height,
   getClientRects: () => [rect], getBoundingClientRect: () => rect,
 });
@@ -71,7 +76,7 @@ const ctx = {
   },
   cancelAnimationFrame: (id) => frames.splice(frames.findIndex((frame) => frame.id === id), 1),
   setInterval: (callback) => { connect = callback; },
-  CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+  CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
   window: { naver: { maps }, addEventListener: (type, cb) => { requests[type] = cb; },
     dispatchEvent: (event) => {
       assert.ok([cameraEvent, propertyEvent].includes(event.type));

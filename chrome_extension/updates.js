@@ -58,6 +58,7 @@ globalThis.ShuttleUpdates = (() => {
     function render() {
       const { available, banner, notices } = visible(data, prefs, site, Date.now());
       const unread = notices.filter(n => !prefs.read?.includes(n.id));
+      host.toggleAttribute("data-urgent", unread.some(n => n.level === "긴급"));
       const v = data.latest?.version;
       title.textContent = "공지 · 업데이트 · 카카오톡" + (unread.length || banner ? "  NEW" : "");
       bar.replaceChildren();
