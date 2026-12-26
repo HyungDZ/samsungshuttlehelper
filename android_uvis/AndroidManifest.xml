@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.samsungshuttle.uvislauncher" android:versionCode="9" android:versionName="2.7">
+    package="local.samsungshuttle.uvislauncher" android:versionCode="10" android:versionName="2.8">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
     <queries>
         <package android:name="kr.co.s1.uvisgen" />

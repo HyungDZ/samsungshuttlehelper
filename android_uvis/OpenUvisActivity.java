@@ -80,7 +80,7 @@ public final class OpenUvisActivity extends Activity {
                         + "\n"+pending.getInt("order")+"번 "+pending.getString("stop")+"\n\n";
                 }
             }
-            setTitle("UVIS BUS 실행 도우미 2.7");
+            setTitle("UVIS BUS 실행 도우미 2.8");
             LinearLayout box=new LinearLayout(this);
             box.setOrientation(1);box.setPadding(40,30,40,30);
             instructions=new TextView(this);

@@ -55,6 +55,13 @@ def rectangle(node):
     raise StopNavigation('failed')
 
 
+def search_keyword(route, departure):
+    suffix = route[route.rfind(']') + 1:].strip()
+    if ']' in route and suffix.endswith(departure) and len(suffix) > 5:
+        return suffix[:-5].strip()
+    return suffix if len(suffix) > 5 else route
+
+
 def route_cards(tree, route, departure):
     matches = []
     for card in tree.iter('node'):
@@ -79,31 +86,56 @@ def displayed_stop(tree, order, name):
 
 
 class Screen:
-    def __init__(self, device, wait=time.sleep):
+    ACTION_DELAY = 0.14
+    NAV_DELAY = 0.20
+    SCROLL_DELAY = 0.20
+    SCROLL_DURATION = 0.18
+    POLL_INTERVAL = 0.15
+    POLL_TIMEOUT = 8.0
+
+    def __init__(self, device, wait=time.sleep, clock=time.monotonic):
         self.device = device
         self.wait = wait
+        self.clock = clock
 
-    def read(self):
+    def read(self, allow_transient=False):
         tree = ET.fromstring(self.device.dump_hierarchy(compressed=False))
         if '접속시간이 만료' in value(find(tree, 'tvMessage')):
-            self.click(find(tree, 'btnConfirm'))
-            self.wait(2)
+            self.click(find(tree, 'btnConfirm'), delay=0.35)
             tree = ET.fromstring(self.device.dump_hierarchy(compressed=False))
         if any('로그인' in value(find(tree, item)) for item in ('tvMessage', 'tvTitle')):
             raise StopNavigation('loginRequired')
-        if self.device.app_current().get('package') != APP:
-            raise StopNavigation('failed')
+        if not any(node.get('package') == APP for node in tree.iter('node')):
+            if self.device.app_current().get('package') != APP:
+                if not allow_transient:
+                    raise StopNavigation('failed')
         return tree
 
-    def act(self, action, *args, **kwargs):
+    def wait_until(self, predicate, timeout=None, interval=None, initial=None, allow_transient=False):
+        if initial is not None and predicate(initial):
+            return initial
+        limit = self.clock() + (self.POLL_TIMEOUT if timeout is None else timeout)
+        step = self.POLL_INTERVAL if interval is None else interval
+        tree = initial
+        while True:
+            tree = self.read(allow_transient=allow_transient)
+            if predicate(tree):
+                return tree
+            if self.clock() >= limit:
+                return tree
+            self.wait(step)
+
+    def act(self, action, *args, delay=None, **kwargs):
+        pause = self.ACTION_DELAY if delay is None else delay
         try:
             action(*args, **kwargs)
         finally:
-            self.wait(1.8)
+            if pause > 0:
+                self.wait(pause)
 
-    def click(self, node):
+    def click(self, node, delay=None):
         x1, y1, x2, y2 = rectangle(node)
-        self.act(self.device.click, (x1 + x2) // 2, (y1 + y2) // 2)
+        self.act(self.device.click, (x1 + x2) // 2, (y1 + y2) // 2, delay=delay)
 
     def include_departure(self, tree, departure):
         hour, minute = map(int, departure.split(':'))
@@ -114,22 +146,32 @@ class Screen:
                 raise StopNavigation('failed')
             if (field == 'tvStartTime' and shown <= departure) or (field == 'tvEndTime' and shown >= departure):
                 continue
-            target_hour = min(23, max(0, hour + step))
-            target_minute = minute if target_hour == hour else int(shown[-2:])
-            self.click(current)
-            self.set_wheel(0, target_hour, 24)
-            self.set_wheel(1, target_minute, 60)
-            self.click(standard_control(self.read(), 'button1'))
-            tree = self.read()
-            if value(find(tree, field)) != f'{target_hour:02}:{target_minute:02}':
+            shown_min = int(shown[-2:])
+            same_hour = f'{hour:02}:{shown_min:02}'
+            if (field == 'tvStartTime' and same_hour <= departure) or (field == 'tvEndTime' and same_hour >= departure):
+                target_hour, target_minute = hour, shown_min
+            else:
+                target_hour = min(23, max(0, hour + step))
+                target_minute = minute if target_hour == hour else shown_min
+            expected_time = f'{target_hour:02}:{target_minute:02}'
+            self.click(current, delay=self.ACTION_DELAY)
+            picker_tree = self.wait_until(lambda t: standard_control(t, 'timePicker') is not None, timeout=3.0)
+            picker_tree = self.set_wheel(0, target_hour, 24, tree=picker_tree)
+            picker_tree = self.set_wheel(1, target_minute, 60, tree=picker_tree)
+            self.click(standard_control(picker_tree, 'button1'), delay=self.ACTION_DELAY)
+            tree = self.wait_until(lambda t: value(find(t, field)) == expected_time, timeout=3.0)
+            if value(find(tree, field)) != expected_time:
                 raise StopNavigation('failed')
         return tree
 
-    def set_wheel(self, index, target, count):
+    def set_wheel(self, index, target, count, tree=None):
         previous = None
         unchanged = 0
+        current_tree = tree
         for _ in range(count // 2 + 4):
-            picker = standard_control(self.read(), 'timePicker')
+            if current_tree is None:
+                current_tree = self.read()
+            picker = standard_control(current_tree, 'timePicker')
             wheels = [n for n in picker.iter('node') if n.get('class') == 'android.widget.NumberPicker'] if picker is not None else []
             if len(wheels) != 2:
                 raise StopNavigation('failed')
@@ -139,7 +181,7 @@ class Screen:
                 raise StopNavigation('failed')
             position = int(current)
             if position == target:
-                return
+                return current_tree
             unchanged = unchanged + 1 if position == previous else 0
             if unchanged >= 3:
                 raise StopNavigation('failed')
@@ -148,7 +190,9 @@ class Screen:
             x1, y1, x2, y2 = rectangle(wheel)
             x, y = (x1 + x2) // 2, (y1 + y2) // 2
             half_row = (y2 - y1) // (4 if unchanged else 5)
-            self.act(self.device.swipe, x, y + step * half_row, x, y - step * half_row, 0.45)
+            self.act(self.device.swipe, x, y + step * half_row, x, y - step * half_row,
+                     0.22, delay=0.18)
+            current_tree = None
         raise StopNavigation('failed')
 
     def pages(self, first, row_id, maximum):
@@ -161,7 +205,8 @@ class Screen:
                 return
             x1, y1, x2, y2 = rectangle(scrollable)
             x = (x1 + x2) // 2
-            self.act(self.device.swipe, x, y1 + 4 * (y2 - y1) // 5, x, y1 + (y2 - y1) // 5, 0.45)
+            self.act(self.device.swipe, x, y1 + 4 * (y2 - y1) // 5, x, y1 + (y2 - y1) // 5,
+                     self.SCROLL_DURATION, delay=self.SCROLL_DELAY)
             following = self.read()
             if ET.tostring(following) == ET.tostring(tree):
                 return
@@ -198,87 +243,137 @@ def valid_schedule(times, departure, order):
     return len(set(offsets)) >= 2 and offsets == sorted(offsets) and max(offsets) <= 360
 
 
-def navigate(device, selection, wait=time.sleep):
-    screen = Screen(device, wait)
-    if device.app_current().get('package') != APP:
-        screen.act(device.app_start, APP)
+def navigate(device, selection, wait=time.sleep, clock=time.monotonic):
+    screen = Screen(device, wait, clock)
+    initial = ET.fromstring(device.dump_hierarchy(compressed=False))
+    if not any(node.get('package') == APP for node in initial.iter('node')):
+        screen.act(device.app_start, APP, delay=0.25)
+        initial = screen.wait_until(
+            lambda t: find(t, *MENU[selection['direction']], 'btnHome', 'btnClose', 'btnBack') is not None,
+            timeout=6.0, allow_transient=True,
+        )
 
-    for _ in range(6):
-        tree = screen.read()
+    tree = initial
+    for attempt in range(6):
+        if attempt > 0:
+            tree = screen.read()
+        else:
+            if '접속시간이 만료' in value(find(tree, 'tvMessage')) or any(
+                '로그인' in value(find(tree, item)) for item in ('tvMessage', 'tvTitle')
+            ):
+                tree = screen.read()
         menu = find(tree, *MENU[selection['direction']])
         if menu is not None:
-            screen.click(menu)
+            screen.click(menu, delay=screen.NAV_DELAY)
             break
-        control = find(tree, 'btnClose', 'btnHome', 'btnBack')
+        control = find(tree, 'btnHome') or find(tree, 'btnClose') or find(tree, 'btnBack')
         if control is None:
-            screen.act(device.press, 'back')
+            screen.act(device.press, 'back', delay=screen.NAV_DELAY)
         else:
-            screen.click(control)
+            screen.click(control, delay=screen.NAV_DELAY)
     else:
         raise StopNavigation('failed')
 
-    tree = screen.read()
+    tree = screen.wait_until(lambda t: find(t, 'spin_company') is not None, timeout=5.0)
     company = find(tree, 'spin_company')
     expected = COMPANY[selection['workplace']]
     if company is None:
         raise StopNavigation('failed')
     if under(company, expected) is None:
-        screen.click(company)
-        screen.click(under(screen.read(), expected))
-        tree = screen.read()
+        screen.click(company, delay=screen.ACTION_DELAY)
+        popup = screen.wait_until(lambda t: under(t, expected) is not None, timeout=3.0)
+        screen.click(under(popup, expected), delay=screen.ACTION_DELAY)
+        tree = screen.wait_until(
+            lambda t: find(t, 'spin_company') is not None and under(find(t, 'spin_company'), expected) is not None,
+            timeout=3.0,
+        )
         company = find(tree, 'spin_company')
         if company is None or under(company, expected) is None:
             raise StopNavigation('failed')
 
     tree = screen.include_departure(tree, selection['departure'])
-    screen.click(find(tree, 'radioRouteName'))
-    tree = screen.read()
-    screen.click(find(tree, 'edt_search_keyword'))
-    screen.act(device.send_keys, selection['route'], clear=True)
-    tree = screen.read()
-    if value(find(tree, 'edt_search_keyword')) != selection['route']:
+    radio = find(tree, 'radioRouteName')
+    if radio is None:
         raise StopNavigation('failed')
-    screen.click(find(tree, 'btn_search'))
-    tree = screen.read()
-    if '없습니다' in value(find(tree, 'tvMessage')):
-        screen.click(find(tree, 'btnConfirm'))
-        tree = screen.read()
+    if radio.get('checked') != 'true' or find(tree, 'edt_search_keyword') is None:
+        screen.click(radio, delay=screen.ACTION_DELAY)
+        tree = screen.wait_until(lambda t: find(t, 'edt_search_keyword') is not None, timeout=3.0)
+    keyword = search_keyword(selection['route'], selection['departure'])
+    screen.click(find(tree, 'edt_search_keyword'), delay=0.10)
+    screen.act(device.send_keys, keyword, clear=True, delay=0.12)
+    tree = screen.wait_until(
+        lambda t: value(find(t, 'edt_search_keyword')) == keyword,
+        timeout=2.0,
+    )
+    if value(find(tree, 'edt_search_keyword')) != keyword:
+        raise StopNavigation('failed')
     day = selection['serviceDay']
+    screen.click(find(tree, 'btn_search'), delay=screen.NAV_DELAY)
+    tree = screen.wait_until(
+        lambda t: '없습니다' in value(find(t, 'tvMessage')) or day_tab(t, day) is not None,
+        timeout=8.0,
+    )
+    if '없습니다' in value(find(tree, 'tvMessage')):
+        screen.click(find(tree, 'btnConfirm'), delay=screen.ACTION_DELAY)
+        tree = screen.wait_until(
+            lambda t: day_tab(t, day) is not None or '없습니다' not in value(find(t, 'tvMessage')),
+            timeout=3.0,
+        )
     tab = day_tab(tree, day)
     if tab is None:
         return {'status': 'dayUnavailable'}
     if tab.get('selected') != 'true':
-        screen.click(tab)
-        tree = screen.read()
+        screen.click(tab, delay=0.25)
+        tree = screen.wait_until(
+            lambda t: '없습니다' in value(find(t, 'tvMessage'))
+            or (day_tab(t, day) is not None and day_tab(t, day).get('selected') == 'true'),
+            timeout=5.0,
+        )
+    if '없습니다' in value(find(tree, 'tvMessage')):
+        return {'status': 'routeNotFound'}
+    tree = screen.wait_until(
+        lambda t: '없습니다' in value(find(t, 'tvMessage')) or find(t, 'btnShowRoute') is not None,
+        timeout=3.0, initial=tree,
+    )
     if '없습니다' in value(find(tree, 'tvMessage')):
         return {'status': 'routeNotFound'}
     for page in screen.pages(tree, 'btnShowRoute', 8):
         tab = day_tab(page, day)
-        if tab is None or tab.get('selected') != 'true' or selection['direction'] not in value(find(page,'tvBusType')):
+        if tab is None or tab.get('selected') != 'true' or selection['direction'] not in value(find(page, 'tvBusType')):
             return {'status': 'dayUnavailable'}
         matches = route_cards(page, selection['route'], selection['departure'])
         if len(matches) > 1:
             return {'status': 'ambiguousRoute'}
         if matches:
-            card = next(n for n in page.iter('node') if n.get('resource-id') == PREFIX+'lLayout_item'
-                        and find(n,'btnShowRoute') is matches[0])
-            order = original_order(value(find(card,'txtStationList')), selection)
-            screen.click(matches[0])
+            card = next(n for n in page.iter('node') if n.get('resource-id') == PREFIX + 'lLayout_item'
+                        and find(n, 'btnShowRoute') is matches[0])
+            order = original_order(value(find(card, 'txtStationList')), selection)
+            screen.click(matches[0], delay=screen.NAV_DELAY)
             break
     else:
         return {'status': 'routeNotFound'}
 
-    detail = screen.read()
-    if normalized(value(find(detail,'tvRouteName'))) != normalized(selection['route']):
-        return {'status':'routeChanged'}
-    screen.click(find(detail, 'btnRouteList'))
-    tree = screen.read()
+    detail = screen.wait_until(
+        lambda t: find(t, 'btnRouteList') is not None and bool(value(find(t, 'tvRouteName'))),
+        timeout=6.0,
+    )
+    if normalized(value(find(detail, 'tvRouteName'))) != normalized(selection['route']):
+        return {'status': 'routeChanged'}
+    screen.click(find(detail, 'btnRouteList'), delay=screen.NAV_DELAY)
+    tree = screen.wait_until(lambda t: find(t, 'txtTop') is not None, timeout=3.0)
+    if find(tree, 'txtTop') is None and find(tree, 'btnRouteList') is not None:
+        screen.click(find(tree, 'btnRouteList'), delay=screen.NAV_DELAY)
+        tree = screen.wait_until(lambda t: find(t, 'txtTop') is not None, timeout=3.0)
     departure = selection['departure']
     picker = find(tree, 'spinStartTime')
     if picker is not None and under(picker, departure) is None:
-        screen.click(picker)
-        screen.click(under(screen.read(), departure))
-        tree = screen.read()
+        screen.click(picker, delay=screen.ACTION_DELAY)
+        dropdown = screen.wait_until(lambda t: under(t, departure) is not None, timeout=3.0)
+        screen.click(under(dropdown, departure), delay=screen.ACTION_DELAY)
+        tree = screen.wait_until(
+            lambda t: find(t, 'spinStartTime') is not None and under(find(t, 'spinStartTime'), departure) is not None,
+            timeout=3.0,
+        )
         picker = find(tree, 'spinStartTime')
         if picker is None or under(picker, departure) is None:
             raise StopNavigation('failed')
@@ -296,10 +391,14 @@ def navigate(device, selection, wait=time.sleep):
             found['order'] = order
             found['timeVerified'] = valid_schedule(times, departure, order)
             if selection.get('map'):
-                row = next(n for n in page.iter('node') if n.get('resource-id') == PREFIX+'txtTop'
-                           and normalized(value(n)) == normalized(str(order)+'.'+selection['stop']))
-                screen.click(row)
-                found['mapOpened'] = find(screen.read(),'btnRouteList') is not None
+                row = next(n for n in page.iter('node') if n.get('resource-id') == PREFIX + 'txtTop'
+                           and normalized(value(n)) == normalized(str(order) + '.' + selection['stop']))
+                screen.click(row, delay=screen.NAV_DELAY)
+                after = screen.wait_until(
+                    lambda t: find(t, 'btnRouteList') is not None and find(t, 'txtTop') is None,
+                    timeout=4.0,
+                )
+                found['mapOpened'] = find(after, 'btnRouteList') is not None and find(after, 'txtTop') is None
             return found
     return {'status': 'stopNotFound'}
 
@@ -329,14 +428,14 @@ def open_on_usb(item):
             devices = subprocess.check_output(['adb', '-P', '5038', 'devices'], text=True, timeout=8)
             serial = wireless_serial(devices)
         elif flag == '-e':
-            devices = subprocess.check_output(['adb','devices'], text=True, timeout=5)
+            devices = subprocess.check_output(['adb','devices'], text=True, timeout=10)
             choices = re.findall(r'^(emulator-[0-9]+)\s+device$', devices, re.M)
             if len(choices) != 1:
                 return {'status':'noDevice'}
             serial = choices[0]
         else:
             serial = subprocess.check_output(['adb', flag, 'get-serialno'], stderr=subprocess.DEVNULL,
-                                         text=True, timeout=5).strip()
+                                         text=True, timeout=10).strip()
     except (OSError, subprocess.SubprocessError):
         return {'status': 'noDevice'}
     if not serial or serial == 'unknown' or (flag == '-e' and not re.fullmatch(r'emulator-[0-9]+', serial)):
