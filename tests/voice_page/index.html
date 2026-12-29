@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>음성 셔틀 검색 시험</title>
+<meta name="claude:search" content="A phone test page for Korean spoken shuttle search. The tester dictates a sentence with the keyboard microphone, answers short follow-up questions and picks a matching run, then copies a log of what was recognised. The timetable is made up. Red header, white form, list of six test sentences. Also: voice search demo, dictation test.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17110f);--ink:light-dark(#1d1512,#f6ece8);--soft:light-dark(#5f504a,#c9b8b1);--line:light-dark(#dccfc9,#4a3a34);--red:light-dark(#b3121d,#d9303b);--link:light-dark(#b3121d,#ff8d8d);--tint:light-dark(#fdeeea,#2b1c18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;overflow-wrap:anywhere;word-break:keep-all}
+header{background:#b3121d;color:#fff;padding:20px 16px 18px}
+header>*,main{max-width:680px;margin-inline:auto}
+h1{font-size:32px;line-height:1.05;margin:0 auto 8px}h2{font-size:20px;margin:32px 0 4px}
+p{margin:0 0 8px}header p{margin-bottom:0}
+main{padding:16px 16px 48px}
+button,input{font:inherit;min-height:48px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:inherit;padding:8px 14px}
+button{cursor:pointer;font-weight:600}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+summary{font-size:20px;font-weight:700;padding-block:8px;cursor:pointer}
+form{display:flex;gap:8px;margin-bottom:8px}form input{flex:1}form button,.voice-candidate button{background:#b3121d;border-color:#b3121d;color:#fff}
+.voice-helper{display:none}
+.hint,.voice-candidate ul,.note{color:var(--soft);font-size:15px}
+.voice-status{font-weight:700;font-size:18px}
+.voice-output,.voice-choices,.voice-candidate{display:grid;gap:8px}.voice-choices button{text-align:start}
+.voice-candidate{gap:4px;padding:12px 0;border-top:1px solid var(--line)}.voice-candidate strong{font-size:18px}
+.voice-candidate ul{margin:0;padding-inline-start:20px}.voice-search>button{margin-top:12px}
+#picked{background:var(--tint);padding:14px 16px;margin-top:16px;border-radius:8px}#picked ol{margin:0;padding-inline-start:24px}
+#tests{list-style:none;margin:0;padding:0}#tests li{border-top:1px solid var(--line);padding:12px 0}#tests strong{display:block}#tests span{color:var(--soft);font-size:15px}
+#log{margin:8px 0;padding-inline-start:24px}.row{display:flex;flex-wrap:wrap;gap:8px}
+</style></head><body>
+<header><h1>말로 셔틀 찾기 시험</h1><p>노선과 시각은 모두 가상입니다. 실제 출퇴근에 쓰지 마세요.</p></header>
+<main>
+<div id="voice"></div>
+<section id="picked" aria-live="polite" hidden></section>
+<h2>이렇게 말해 보세요</h2>
+<p class="note">키보드의 마이크로 말하고, 결과가 아래 설명과 같은지 확인하세요.</p>
+<ol id="tests"></ol>
+<h2>시험 기록</h2>
+<p class="note">말한 문장이 어떻게 적혔는지 남습니다. 이 브라우저에만 저장됩니다.</p>
+<ol id="log"></ol>
+<div class="row"><button id="copy" type="button">기록 복사</button><button id="clear" type="button">기록 지우기</button></div>
+<p id="copied" role="status"></p>
+</main>
+<script src="mobile_model.js"></script><script src="voice_query.js"></script><script src="voice_panel.js"></script><script src="sample.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id), key = "voice-test-log";
+  const model = ShuttleMobileModel, schedule = model.scheduleFor(sampleTimetable);
+  let log = [];
+  try { const old = JSON.parse(localStorage.getItem(key)); if (Array.isArray(old)) log = old.filter((r) => typeof r === "string"); } catch (_) {}
+  const el = (tag, text) => { const n = document.createElement(tag); n.textContent = text; return n; };
+  const draw = () => { $("log").replaceChildren(...log.map((r) => el("li", r))); if (!log.length) $("log").append(el("p", "아직 기록이 없습니다.")); try { localStorage.setItem(key, JSON.stringify(log)); } catch (_) {} };
+  const picked = $("picked");
+  const panel = ShuttleVoicePanel.mount({
+    context: () => ({ schedule, workplaces: ["천안", "기흥", "삼성전자 천안"], savedWorkplace: "" }),
+    onSelect: (c) => {
+      const stops = document.createElement("ol");
+      stops.append(...c.trip.stops.map((s) => el("li", model.itineraryLabel(s))));
+      picked.replaceChildren(el("strong", `선택: ${c.trip.name} · ${c.time} · ${c.stop.name}`), stops,
+        el("p", "시험 페이지는 여기까지입니다. UVIS 앱은 열지 않습니다."));
+      picked.hidden = false; picked.scrollIntoView({ block: "nearest" }); return true;
+    },
+    onManual: () => { picked.replaceChildren(el("p", "실제 헬퍼에서는 정류장 이름 검색으로 넘어갑니다.")); picked.hidden = false; },
+  });
+  panel.open = true;
+  const input = panel.querySelector("input"); input.id = "spoken";
+  const status = panel.querySelector(".voice-status");
+  let said = "";
+  panel.addEventListener("submit", () => { said = input.value.trim(); picked.hidden = true; }, true);
+  panel.addEventListener("submit", () => { if (said) { log = [...log, `“${said}” → ${status.textContent}`].slice(-40); draw(); } });
+  $("voice").append(panel);
+  $("tests").append(...sampleSentences.map(([say, expect]) => { const li = document.createElement("li"); li.append(el("strong", say), el("span", expect)); return li; }));
+  $("copy").onclick = async () => {
+    const text = [navigator.userAgent, ...log].join("\n");
+    try { await navigator.clipboard.writeText(text); $("copied").textContent = "복사했습니다. Claude 대화에 붙여넣으세요."; }
+    catch (_) { $("copied").textContent = "복사가 막혔습니다. 기록을 길게 눌러 복사하세요."; }
+  };
+  $("clear").onclick = () => { log = []; draw(); };
+  draw();
+  window.claude?.hot?.snapshot(() => ({ text: input.value }));
+  const start = (d) => { if (d?.text && !input.value) input.value = d.text; };
+  window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
+}
+</script></body></html>

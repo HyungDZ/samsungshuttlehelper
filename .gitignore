@@ -81,3 +81,8 @@
 !/android_voice/*.java
 !/android_voice/AndroidManifest.xml
 !/android_voice/build.py
+!/tests/voice_page/
+/tests/voice_page/*
+!/tests/voice_page/index.html
+!/tests/voice_page/sample.js
+!/tests/voice_page/README.md
