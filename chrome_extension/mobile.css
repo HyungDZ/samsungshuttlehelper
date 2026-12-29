@@ -256,3 +256,14 @@ ol { margin: 0 0 0 1.2em; padding: 0; }
   .nearby-results .stop:has(> b) { grid-template-columns: minmax(0, 1fr) auto; }
   .nearby-results .stop > b { grid-area: 1 / 2 / 3 / 3; align-self: center; }
 }
+.voice-search { border: 1px solid #aabcc0; border-radius: 10px; padding: 0 10px; }
+.voice-search[open] { padding-bottom: 10px; }
+.voice-search > summary { display: flex; align-items: center; font-weight: 650; color: #075c58; }
+.voice-search > :not(summary) { margin-block: 0 8px; }
+.voice-search p, .voice-candidate ul { margin-block: 0; }
+.voice-status { font-weight: 650; }
+.voice-output, .voice-choices, .voice-helper[open] { display: grid; gap: 8px; }
+.voice-choices button { text-align: left; }
+.voice-candidate { display: grid; gap: 4px; padding: 10px; border: 1px solid #dce5e6; border-radius: 10px; overflow-wrap: anywhere; }
+.voice-candidate ul { padding-inline-start: 20px; color: #405960; font-size: 14px; }
+.voice-candidate button { background: #075c58; color: #fff; }

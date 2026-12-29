@@ -17,7 +17,7 @@ ASSETS = {
     "/timetable.js": (
         "text/javascript",
         (EXTENSION / "shuttle_engine.js", EXTENSION / "feedback.js", EXTENSION / "mobile_model.js",
-         EXTENSION / "mobile.js", WEB / "web.js"),
+         EXTENSION / "voice_query.js", EXTENSION / "voice_panel.js", EXTENSION / "mobile.js", WEB / "web.js"),
     ),
 }
 

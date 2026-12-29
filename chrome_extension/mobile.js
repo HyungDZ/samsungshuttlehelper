@@ -114,6 +114,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   document.body.append(host);
 
   let workplace = "";
+  let chosenWorkplace = saved.shuttleWorkplace; // Set by the user, unlike the default first workplace.
   let direction = isMap || standalone ? "출근" : "";
   let workType = "ALL";
   let timeRange = null;
@@ -133,6 +134,10 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   let listReturn = null;
   const stopLists = new Map();
   const mapButtons = new Map();
+
+  // Runs of both Cheonan companies share one list, so each run names its own.
+  const companyOf = (trip) => model.workplaceMembers(workplace).length > 1 ? model.workplaceLabel(trip.workplace) : "";
+  const withCompany = (trip, text) => [companyOf(trip), text].filter(Boolean).join(" · ");
 
   async function loadAssets() {
     if (loadState === "ready") return;
@@ -154,8 +159,9 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       if (!schedule?.routes?.length) schedule = model.scheduleFor(assets?.master);
       if (!schedule.routes.length) throw new Error("Missing local timetable");
       trips = schedule.routes;
-      workplaces = [...new Set(trips.map((trip) => trip.workplace))];
-      const preferredWorkplace = workplace || saved.shuttleWorkplace;
+      workplaces = model.searchWorkplaces([...new Set(trips.map((trip) => trip.workplace))]);
+      chosenWorkplace = model.searchWorkplace(chosenWorkplace, workplaces);
+      const preferredWorkplace = workplace || chosenWorkplace;
       workplace = workplaces.includes(preferredWorkplace) ? preferredWorkplace
         : (isMap || standalone || workplaces.length === 1 ? workplaces[0] : "") || "";
       updateDay();
@@ -303,11 +309,13 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     item.className = "stop";
     item.dataset.listKey = JSON.stringify([source, candidate.id]);
     item.append(element("strong", candidate.name), element("span", stopCaption(candidate, direction)));
+    const companies = [...new Set(candidate.trips.map(({ trip }) => companyOf(trip)))].filter(Boolean);
+    if (companies.length) item.append(element("span", companies.join(" · ")));
     if (source === "nearby") {
       const selected = model.chooseEntry(candidate, workType, recentTrip, timeRange);
-      if (selected) item.append(element("b", direction === "퇴근"
+      if (selected) item.append(element("b", withCompany(selected.trip, direction === "퇴근"
         ? model.departureLabel(selected.trip)
-        : model.timeLabel(direction, selected.trip, selected.stop)));
+        : model.timeLabel(direction, selected.trip, selected.stop))));
     }
     list.append(item);
   }
@@ -331,7 +339,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       const eta = element("p", model.timeLabel(direction, trip, entry.stop), "time");
       body.append(eta, element("p", `${dayView.service_day || schedule.service_day || "평일"} 시간표 기준 · ${model.departureLabel(trip)}`, "hint"));
       const ordered = model.orderedEntries(stop, workType, timeRange);
-      body.append(element("p", trip.name, "trip-name"));
+      body.append(element("p", withCompany(trip, trip.name), "trip-name"));
       if (trip.panel_date) body.append(element("p", `UVIS 화면 수집일 ${trip.panel_date} · 실시간 운행 정보가 아닙니다.`, "hint"));
       if (direction === "출근" && trip.stops.at(-1)?.is_destination) {
         const last = trip.stops.at(-1);
@@ -347,7 +355,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         const label = element("label", "출발시간 선택", "trip-picker");
         const select = element("select");
         for (const candidate of ordered) {
-          select.add(new Option(model.departureOption(candidate.trip), model.entryKey(candidate)));
+          select.add(new Option(withCompany(candidate.trip, model.departureOption(candidate.trip)), model.entryKey(candidate)));
         }
         select.value = model.entryKey(entry);
         select.addEventListener("change", () => {
@@ -410,6 +418,48 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     return stopLists.get(key);
   }
 
+  // A spoken candidate opens the ordinary detail view, where the UVIS approval steps stay unchanged.
+  function selectVoiceCandidate(candidate) {
+    workplace = model.searchWorkplace(candidate.workplace, workplaces);
+    direction = candidate.direction;
+    workType = "ALL";
+    timeRange = null;
+    query = "";
+    day = { mode: "날짜 선택", date: candidate.serviceDate };
+    updateDay();
+    for (const station of getStops(direction)) {
+      const match = station.trips.find((item) => model.entryKey(item) === model.entryKey(candidate));
+      if (!match) continue;
+      recentTrip = model.preference(station, match);
+      choose(station, null, direction, true);
+      return true;
+    }
+    render();
+    return false;
+  }
+
+  let voice;
+  function voiceSearch() {
+    voice ??= ShuttleVoicePanel.mount({
+      context: () => ({ schedule, workplaces, savedWorkplace: workplaces.includes(chosenWorkplace) ? chosenWorkplace : "" }),
+      onSelect: selectVoiceCandidate,
+      onManual: (spoken) => {
+        const spokenWorkplace = model.searchWorkplace(spoken?.workplace, workplaces);
+        if (workplaces.includes(spokenWorkplace) && spokenWorkplace !== workplace) {
+          workplace = spokenWorkplace;
+          updateDay();
+        }
+        direction = spoken?.direction || direction || "출근";
+        query = spoken?.stop || "";
+        resetSelection();
+        stopLists.clear();
+        render();
+        (panel.querySelector(".stop-search input") || panel.querySelector(".workplace"))?.focus();
+      },
+    });
+    return voice;
+  }
+
   let news;
   function render() {
     const header = element("header");
@@ -434,10 +484,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     panel.classList.toggle("has-selection", Boolean(stop));
     if (!standalone && globalThis.ShuttleUpdates) {
       news ??= ShuttleUpdates.mount();
-      news.updateSite(workplace);
+      news.updateSite(companyOf({ workplace }) ? model.workplaceMembers(workplace) : workplace);
       body.append(news);
     }
     if (stop) renderDetail(body);
+    else if (globalThis.ShuttleVoicePanel && globalThis.ShuttleVoiceQuery) body.append(voiceSearch());
     const cameraStatus = element("p", "지도 위치를 확인할 수 없어요.", "camera-status hint");
     const cameraRecovery = button("정류장 이름 검색", () => {
       if (stop) returnToList();
@@ -457,7 +508,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
 
     const conditions = stop ? element("details", null, "conditions") : body;
     if (stop) {
-      conditions.append(element("summary", `${workplace} · ${direction} · ${engine.formatWorkType(entry.trip.work_type)}`));
+      conditions.append(element("summary", `${companyOf(entry.trip) || workplace} · ${direction} · ${engine.formatWorkType(entry.trip.work_type)}`));
       body.append(conditions);
     }
     const workplacePicker = element("select");
@@ -467,8 +518,8 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     for (const name of workplaces) workplacePicker.add(new Option(model.workplaceLabel(name), name));
     workplacePicker.value = workplace;
     workplacePicker.addEventListener("change", () => {
-      workplace = workplacePicker.value;
-      remember({ shuttleWorkplace: workplace });
+      workplace = chosenWorkplace = workplacePicker.value;
+      remember({ shuttleWorkplace: model.workplaceMembers(workplace)[0] }); // Older versions read this too.
       applyFilters(true);
       focusBody(".workplace");
     });
@@ -628,7 +679,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
             title.tabIndex = -1;
             body.append(title);
             if (!matches.length) {
-              body.append(element("p", `${workplace} · ${direction} · ${workType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(workType)}`, "hint"),
+              body.append(element("p", `${model.workplaceLabel(workplace)} · ${direction} · ${workType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(workType)}`, "hint"),
                 button("검색어 수정", () => input.focus()));
             } else for (const match of matches) renderStop(body, match, "search");
           }
@@ -853,7 +904,8 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   const onStorageChange = (changes, area) => {
     if (area !== "local") return;
     if (changes.shuttleTripSelection) recentTrip = changes.shuttleTripSelection.newValue;
-    const changed = changes.shuttleWorkplace?.newValue;
+    const changed = model.searchWorkplace(changes.shuttleWorkplace?.newValue, workplaces);
+    if (changes.shuttleWorkplace) chosenWorkplace = changed;
     if (changes.shuttleWorkplace && changed !== workplace) {
       workplace = workplaces.includes(changed) ? changed : "";
       if (!panel.hidden || (!isMap && direction)) applyFilters(true);

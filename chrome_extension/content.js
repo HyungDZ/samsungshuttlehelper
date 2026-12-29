@@ -110,10 +110,14 @@
     sourceMaster = saved.customShuttleMaster?.stations ? saved.customShuttleMaster : assets.master;
     baseSchedule = model.scheduleFor(sourceMaster);
     recentTrip = saved.shuttleTripSelection;
-    const workplaces = [...new Set(baseSchedule.routes.map((trip) => trip.workplace))];
-    workplace = workplaces.includes(saved.shuttleWorkplace) ? saved.shuttleWorkplace : workplaces[0];
+    const workplaces = model.searchWorkplaces([...new Set(baseSchedule.routes.map((trip) => trip.workplace))]);
+    const preferred = model.searchWorkplace(saved.shuttleWorkplace, workplaces);
+    workplace = workplaces.includes(preferred) ? preferred : workplaces[0];
     setWorkplace(workplace);
   }
+
+  const companyOf = (trip) => model.workplaceMembers(workplace).length > 1 ? model.workplaceLabel(trip.workplace) : "";
+  const withCompany = (trip, text) => [companyOf(trip), text].filter(Boolean).join(" · ");
 
   function setWorkplace(next) {
     workplace = next;
@@ -124,7 +128,7 @@
     const stations = dayView.infoOnly ? [] : sourceMaster?.mobile_commute?.routes?.length
       ? locatedTimetableStations([...timetableStops.values()])
       : (sourceMaster?.stations || []).filter((station) =>
-        (station.workplace || sourceMaster.meta?.workplace || "천안") === workplace);
+        model.workplaceMembers(workplace).includes(station.workplace || sourceMaster.meta?.workplace || "천안"));
     masterData = { ...sourceMaster, stations };
     dayView.timetableOnly = !stations.length && model.timetableOnly(schedule.routes);
     baseStationIndex = new Map(stations.map((station) => [station.id, station]));
@@ -714,7 +718,7 @@
     ensureMapOverlay();
 
     const workplacePicker = panel.querySelector(".ssh-workplace");
-    for (const name of new Set(baseSchedule.routes.map((trip) => trip.workplace))) {
+    for (const name of model.searchWorkplaces([...new Set(baseSchedule.routes.map((trip) => trip.workplace))])) {
       workplacePicker.add(new Option(model.workplaceLabel(name), name));
     }
     workplacePicker.hidden = workplacePicker.options.length < 2;
@@ -737,7 +741,7 @@
     const news = globalThis.ShuttleUpdates?.mount();
     if (news) panel.querySelector(".ssh-context").before(news);
     function renderWorkplaceContext() {
-      news?.updateSite(workplace);
+      news?.updateSite(companyOf({ workplace }) ? model.workplaceMembers(workplace) : workplace);
       const areas = quickAreasFor(workplace);
       areasWrap.innerHTML = areas.map(
         (a, i) => `<button type="button" class="ssh-area-chip" data-area-idx="${i}">${escapeHtml(a.label)}</button>`
@@ -759,7 +763,7 @@
     workplacePicker.addEventListener("change", () => {
       setWorkplace(workplacePicker.value);
       renderWorkplaceContext();
-      chrome.storage.local.set({ shuttleWorkplace: workplace }).catch(() => {});
+      chrome.storage.local.set({ shuttleWorkplace: model.workplaceMembers(workplace)[0] }).catch(() => {});
       selectStation(null);
       refreshView();
     });
@@ -822,7 +826,7 @@
         return;
       }
       collapsed = !collapsed;
-      if (!collapsed) news?.updateSite(workplace);
+      if (!collapsed) news?.updateSite(companyOf({ workplace }) ? model.workplaceMembers(workplace) : workplace);
       panel.classList.toggle("ssh-collapsed", collapsed);
       updateCollapse(panel);
     });
@@ -1028,7 +1032,7 @@
     const options = ordered.length > 1 ? ordered.map((option) => {
       const key = model.entryKey(option);
       return `<option value="${escapeHtml(key)}"${key === model.entryKey(selectedEntry) ? " selected" : ""}>
-        ${escapeHtml(model.departureOption(option.trip))}</option>`;
+        ${escapeHtml(withCompany(option.trip, model.departureOption(option.trip)))}</option>`;
     }).join("") : "";
     const itinerary = trip.stops.map((row) => {
       const label = escapeHtml(model.itineraryLabel(row));
@@ -1044,7 +1048,7 @@
       <div class="ssh-card ssh-station-detail">
         <strong class="ssh-stop-time">${escapeHtml(model.timeLabel(trip.direction, trip, stop))}</strong>
         <div>${escapeHtml(schedule.service_day || "평일")} 시간표 기준 · ${escapeHtml(model.departureLabel(trip))}</div>
-        ${options ? `<label class="ssh-trip-picker">출발시간 선택<select>${options}</select></label>` : `<div>${escapeHtml(trip.name)}</div>`}
+        ${options ? `<label class="ssh-trip-picker">출발시간 선택<select>${options}</select></label>` : `<div>${escapeHtml(withCompany(trip, trip.name))}</div>`}
         <div>${escapeHtml(model.locationLabel(stop, action))}</div>
         ${connection ? `<p class="ssh-route-status">${escapeHtml(connection)}</p>` : ""}
         ${geometry.segments.length ? `<details><summary>정류장 연결선</summary><p>${escapeHtml(model.routeHelp)}</p></details>` : ""}
@@ -1120,7 +1124,7 @@
         crossEl.replaceChildren();
         risksEl.replaceChildren();
         locEl.textContent = origin?.title || "통근버스 시간표";
-        context.firstElementChild.textContent = `${workplace} · ${pickedSt.direction} · ${engine.formatWorkType(selectedEntry.trip.work_type)}`;
+        context.firstElementChild.textContent = `${companyOf(selectedEntry.trip) || workplace} · ${pickedSt.direction} · ${engine.formatWorkType(selectedEntry.trip.work_type)}`;
         secEl.innerHTML = renderSelectedStation(pickedSt);
         secEl.querySelector(".ssh-station-detail").append(model.uvisVerification(selectedEntry, schedule.service_day));
       }
@@ -1145,7 +1149,7 @@
         return `<li><button type="button" data-select-station="${escapeHtml(station.id)}">${escapeHtml(station.name)} · ${escapeHtml(station.direction)}</button>
           <span>${escapeHtml(model.locationLabel(station, action))}</span></li>`;
       }).join("");
-      const conditions = `${workplace} · ${currentWorkType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(currentWorkType)}${requirePair ? " · 왕복" : ""}`;
+      const conditions = `${model.workplaceLabel(workplace)} · ${currentWorkType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(currentWorkType)}${requirePair ? " · 왕복" : ""}`;
       secEl.innerHTML = `<h2 class="ssh-search-title" tabindex="-1">“${escapeHtml(searchText)}” 검색 결과 ${results.length}건</h2>
         <button type="button" class="ssh-clear-search">${dayView.timetableOnly ? "검색 지우기" : "주변 TOP 3 보기"}</button>
         ${list ? `<ul>${list}</ul>` : `<p>${escapeHtml(conditions)}</p><button type="button" class="ssh-edit-search">검색어 수정</button>`}`;

@@ -13,7 +13,7 @@ globalThis.ShuttleUpdates = (() => {
     return {
       available: newer(v, version),
       banner: newer(v, version) && !(prefs.skip === v || (prefs.later === v && prefs.until > now)),
-      notices: (data.notices || []).filter(n => n.start <= now && now < n.end && (!n.site || n.site === site))
+      notices: (data.notices || []).filter(n => n.start <= now && now < n.end && (!n.site || [].concat(site).includes(n.site)))
     };
   }
   function mount() {
