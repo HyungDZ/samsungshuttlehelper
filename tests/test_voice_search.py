@@ -16,7 +16,7 @@ BROWSERS = ("C:/Program Files/Google/Chrome/Application/chrome.exe",
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node is required")
-@pytest.mark.parametrize("script", ["voice_query.js", "voice_acceptance.js"])
+@pytest.mark.parametrize("script", ["voice_query.js", "voice_acceptance.js", "voice_colloquial.js"])
 def test_voice_query(script):
     result = subprocess.run(["node", str(ROOT / "tests" / script)], capture_output=True,
                             text=True, encoding="utf-8", timeout=60)

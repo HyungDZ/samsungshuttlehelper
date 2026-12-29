@@ -164,7 +164,11 @@
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = input.value.trim();
-      if (!text) { status.textContent = "찾을 셔틀을 말하거나 입력하세요."; input.focus(); return; }
+      if (!text) { // A second tap on 찾기 must not wipe the question or result on screen.
+        if (!output.childElementCount) status.textContent = "찾을 셔틀을 말하거나 입력하세요.";
+        input.focus();
+        return;
+      }
       const waiting = query && output.querySelector(".voice-choices");
       run((now) => waiting ? engine.refine(query, text, { now }) : engine.parse(text, { now }), false);
     });

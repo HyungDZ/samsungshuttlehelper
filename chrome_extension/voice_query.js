@@ -55,6 +55,14 @@
     "에", "은", "는", "이", "가", "을", "를", "도", "만", "요",
     "아니", "아니면", "말고", "또는", "혹은",
     "저는", "나는", "제가", "내가", "우리", "회사", "사업장",
+    // Hesitations, sentence endings and other speech left over once the values are taken out.
+    "어", "음", "그", "저", "아", "네", "예", "응", "저기", "이제", "근데", "그런데", "그럼", "그러면", "그리고", "그냥", "당연히",
+    "이요", "이야", "야", "이고", "고", "인데", "인데요", "이거든", "이거든요", "거든", "이지", "이죠", "이에요", "예요", "입니다", "이면", "면",
+    "거", "것", "거야", "거지", "거고", "건데", "건데요", "거든요", "걸로", "그러는데", "그래서",
+    "해", "해줘", "해요", "돼", "돼요", "되나", "되나요", "되는데", "어때", "어때요", "좋겠어", "좋겠어요", "싶어", "싶은데",
+    "탈게", "탈게요", "탈래", "탈라고", "탈거야", "탈건데", "타야", "바꿔", "바꿔줘", "바꿔주세요", "바꿀래", "바꿀게",
+    "오전", "오후", "아침", "새벽", "낮", "저녁", "밤", "오전에", "오후에", "아침에", "새벽에", "낮에", "저녁에", "밤에",
+    "다음", "이번", "주", "주말", "주말에", "집", "집에서", "셔츠", "기응", "나", "사이", "아니다", "한", "취소", "알려", "있었나", "전화해",
   ]);
 
   const NON_STOP_RESPONSES = new Set([
@@ -62,7 +70,7 @@
     "잘모르겠어", "잘모르겠어요", "아무거나", "아무거나요", "그냥", "그냥요",
     "네", "예", "응", "아니", "아니요", "아뇨", "괜찮아", "괜찮아요",
     "고마워", "고마워요", "감사합니다", "알겠어", "알겠어요", "알겠습니다",
-    "미안해요", "죄송해요", "ㅋㅋ", "ㅎㅎ",
+    "미안해요", "죄송해요", "ㅋㅋ", "ㅎㅎ", "뭐라고", "뭐라고요", "취소", "취소해줘",
   ]);
 
   const STOP_PARTICLE_CHARS = "에은는을를요";
@@ -74,19 +82,64 @@
   const STOP_SUFFIX_REGEX = /(?:역|터미널|정류장|정류소|승강장|아파트|단지|사거리|삼거리|오거리|시청|구청|입구|학교|병원|시장|타운|마을|공원|출구)$/;
   const HOLIDAY_REGEX = /(?:임시\s*공휴일|대체\s*공휴일|대체\s*휴일|공휴일|휴일|연휴|빨간\s*날|패밀리\s*데이|디데이|명절|설날|추석|크리스마스|성탄절|어린이날|현충일|광복절|개천절|한글날|삼일절|(?<![가-힣])신정(?=$|[\s.,?!~·\-]|에|은|는|연휴|날)|부처님\s*오신\s*날|석가탄신일)/g;
   const PROTECTED_STOP_REGEX = /(?:천안\s*아산역|천안(?:역|시청|구청|고속터미널|시외버스터미널|종합터미널|터미널|종합운동장|유통단지|삼거리|오거리|사거리|의료원|중앙시장|시장|ic)|기흥(?:역|구청|터미널|호수|ic)|온양(?:온천역|역|시외버스터미널|고속터미널|터미널|관광호텔|우체국|시청|사거리|삼거리|오거리|아파트|단지))/gi;
+  // "반" is half past unless it starts a place name such as 반포, 반월 or 반도아파트.
+  const HALF = "반(?!포|월|여|석|송|곡|계|도(?!착)|야(?=[가-힣])|정(?!도))";
   const TIME_BOUNDARY_END = "(?=$|[\\s.,?!~·\\-]|쯤|경|정도|무렵|전후|가량|즈음|이후|이전|전에|전(?!자|후)|후|넘어|지나|부터|까지|에서|에|사이|도착|출근|퇴근)";
   const TIME_TOKEN_REGEX = new RegExp(
     "(?:(?<=^|[\\s.,?!~·\\-])(약|대략)\\s*)?" +
     "(?:(오전|오후|아침|새벽|낮|저녁|밤)\\s*)?" +
     "(?:(약|대략)\\s*)?" +
     "(?:" +
-      `(정오|자정)(?:\\s*(반)${TIME_BOUNDARY_END})?` +
+      `(정오|자정)(?:\\s*(${HALF}))?` +
       "|(?<!\\d)(\\d{1,2})\\s*:\\s*(\\d{2})(?!\\d)" +
       `|(?:(?<!\\d)(\\d{1,2})|(${KOREAN_HOUR_PATTERN}))\\s*시(?!간|청|장|민|내|외|티|설|작|험|계|대|점|각|합)` +
-      `(?:\\s*(?:(반)${TIME_BOUNDARY_END}|(정각)${TIME_BOUNDARY_END}|(?<!\\d)(\\d{1,3})\\s*분|([영공일이삼사오육륙칠팔구십]{1,4})\\s*분))?` +
+      `(?:\\s*(?:(${HALF})|(정각)${TIME_BOUNDARY_END}|(?<!\\d)(\\d{1,3})\\s*분|([영공일이삼사오육륙칠팔구십]{1,4})\\s*분))?` +
     ")",
     "g"
   );
+
+  const EDGE = "(?=$|[\\s.,?!~·\\-])";
+  const HEAD = "(?<=^|[\\s.,?!~·\\-])";
+  const ENDINGS = "이에요|예요|이거든요?|이야|이고요?|이면|이지요?|이죠|인데요?|이요|입니다|으로요?|은|는|면|고|요";
+  const NOT_OK = "안\\s*(?:돼|되)(?:요|는데|고|니까|지)?";
+  const NEGATOR = `(?:말고(?:는|요)?|아니고요?|아니라|아니야|아니에요|아니지|아니요|아닌데|빼고|${NOT_OK}|안\\s*(?:하고|해요?|할래|할\\s*거야|함|합니다))`;
+  const NEGATABLE = [
+    "(?:(?:이번|다다음|다음)\\s*주\\s*)?[일월화수목금토]요일",
+    "내일\\s*모레|그글피|글피|모레|내일|오늘",
+    "\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일",
+    `${TIME_TOKEN_REGEX.source}(?:\\s*(?:쯤|경|정도|무렵|이후|이전|전|부터|까지))?`,
+    "(?:\\d{1,2}|[일이삼사오육칠팔구십]{1,3})\\s*번(?:\\s*출구)?",
+    "(?:삼성\\s*)?(?:전자|sdi|에스디아이)\\s*(?:천안|기흥|온양)|(?:천안|기흥|온양)\\s*(?:삼성\\s*)?(?:전자|sdi|에스디아이)",
+    "출근|퇴근",
+    "[^\\s.,?!~·]+?",
+  ].join("|");
+  const NEGATED_REGEX = new RegExp(
+    `${HEAD}(?<value>${NEGATABLE})(?:\\s*(?:하는|가는|타는|오는))?(?:\\s*(?:거|것|차|버스|셔틀|편|쪽))?`
+    + `(?:에서는|에서|에는|으로는|으로|은|는|이|가|에|로)?\\s*${NEGATOR}${EDGE}`, "gi");
+  const SPEECH_REWRITES = [
+    [/(?<![가-힣])낼(?=$|[\s.,?!~]|은|부터|\d|아침|오전|오후|저녁|새벽|밤)/g, "내일"],
+    [/(?<![가-힣])(내일\s*)?모래(?=$|[\s.,?!~]|는|부터)/g, "$1모레"],
+    [/([일월화수목금토])욜/g, "$1요일"],
+    [/(?<![가-힣])(다)?담\s*주/g, "$1다음 주"],
+    [/(이번|다음)\s*(?:주\s*(?:의|중에?|에)|주말에?)\s*(?=[일월화수목금토]요일)/g, "$1 주 "],
+    [/(?<![가-힣])(?:담달|내달)/g, "다음 달"],
+    [/이번\s*달\s*(?=\d)/g, ""],
+    [/에스\s*디\s*아이|에스디\s*아이/g, "에스디아이"],
+    [/(?<=^|\s)(?<!삼성\s*)전자(?=$|[\s.,?!]|요|이요|로|이에요|예요)/g, "삼성전자"],
+    [/(오전|오후|아침|새벽|저녁|낮|밤)에\s+(?=\d|[가-힣]{1,4}\s*시)/g, "$1 "],
+    [/몇\s*시(?:쯤|에|야|예요|인지|지|인가요?|\s*(?:차|버스))*/g, " "],
+    // "Not before 7" means after 7, and "must not pass 7" means before 7.
+    [new RegExp(`(시|반|분)\\s*(?:이전|전)(?:에는|엔|에|은)?\\s*${NOT_OK}`, "g"), "$1 이후 "],
+    [new RegExp(`(시|반|분)\\s*(?:(?:이후|후)(?:에는|엔|에|로는|는)?|(?:을|를|은|는)?\\s*넘(?:으면|어서는|어선))\\s*${NOT_OK}`, "g"), "$1 이전 "],
+    [/(시|반|분)(?:은|는|을|를)?\s*(?:넘어야|지나야)\s*(?:돼|되|해|함)(?:요|는데)?/g, "$1 이후 "],
+    [/(시|반)\s*전(?:까지|에는|엔)/g, "$1 이전 "],
+    [new RegExp(`(시|반|분|정각)(?:${ENDINGS})${EDGE}`, "g"), "$1 "],
+    [new RegExp(`(시|반|분|정각)\\s*(쯤|경|정도|무렵|이후|이전|전|까지|부터)(?:에)?(?:${ENDINGS})${EDGE}`, "g"), "$1 $2 "],
+    [new RegExp(`${HEAD}집(?:에|으로)?\\s*(?:갈라고|갈라|갈래|갈게|갈|가는|가려고|가려는데|가야|가고|가)(?:\\s*(?:건데|거야|거지|거|해|돼|되는데|싶어))?요?${EDGE}`, "g"), " 퇴근 "],
+    [new RegExp(`${HEAD}회사(?:에|로)?\\s*(?:갈라고|갈라|갈래|갈게|갈|가는|가려고|가려는데|가야|가고|가)(?:\\s*(?:건데|거야|거지|거|해|돼|되는데|싶어))?요?${EDGE}`, "g"), " 출근 "],
+  ];
+  const DAY_COUNTS = { 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 일주일: 7 };
+  const DATE_WORD = /내일|모레|글피|오늘|요일|\d\s*일(?!\s*번)|어제|다음\s*(?:주|달)|(?:하루|이틀|사흘|나흘|일주일)\s*(?:뒤|후)/;
 
   const normalizeKey = (value) => String(value || "").toLowerCase().replace(/\s+/g, "");
   const defaultWorkplaceLabel = (name) => ["기흥", "천안"].includes(name) ? `삼성SDI ${name}` : name;
@@ -317,6 +370,64 @@
     return tens * 10 + ones;
   }
 
+  // Turns everyday speech into the wording the parsers below read. Rejected values ("기흥 말고") are cut out.
+  function normalizeSpeech(text, now, { date = true, time = true } = {}) {
+    let out = text;
+    const sinoDate = (word) => (/^\d+$/.test(word) ? Number(word) : parseSinoMinute(word));
+    out = out.replace(/(?<![가-힣\d])(일|이|삼|사|오|유|칠|팔|구|시|십일|십이)월\s*(?=\d|[일이삼사오육칠팔구십]+\s*일)/g,
+      (_, word) => `${word === "유" ? 6 : word === "시" ? 10 : sinoDate(word)}월 `);
+    out = out.replace(/([월달])\s*([일이삼사오육칠팔구십]{1,3})\s*일(?!요일)/g, (all, unit, word) => {
+      const day = sinoDate(word);
+      return day ? `${unit} ${day}일` : all;
+    });
+    const arrival = hasArrivalMeaning(out);
+    for (const [pattern, replacement] of SPEECH_REWRITES) out = out.replace(pattern, replacement);
+
+    const negated = [];
+    out = out.replace(NEGATED_REGEX, (...args) => {
+      const { value } = args[args.length - 1];
+      const whole = args[args.length - 2];
+      const rest = whole.slice(args[args.length - 3] + args[0].length);
+      negated.push(value);
+      const week = /^(?:이번|다다음|다음)\s*주/.exec(value);
+      return week && /^\s*[일월화수목금토]요일/.test(rest) ? ` ${week[0]} ` : " ";
+    });
+
+    let relative = null;
+    const hasTime = findMatches(out, TIME_TOKEN_REGEX).length > 0;
+    const hasDate = DATE_WORD.test(out);
+    const later = /(?<!시\s*)(?<![가-힣\d])(?:(한|두|세|\d{1,2})\s*시간(?:\s*(반))?)?\s*(?:(\d{1,3}|[일이삼사오육칠팔구십]{1,3})\s*분)?\s*(?:뒤|있다가?|후)(?:에|로|쯤)*(?=$|[\s.,?!~])/.exec(out);
+    if (date && time && !hasTime && !hasDate) {
+      let minutes = null;
+      let kind = "exact";
+      let phrase = null;
+      if (later && (later[1] || later[3])) {
+        const hours = later[1] ? ({ 한: 1, 두: 2, 세: 3 }[later[1]] ?? Number(later[1])) : 0;
+        minutes = hours * 60 + (later[2] ? 30 : 0) + (later[3] ? sinoDate(later[3]) : 0);
+        phrase = later[0];
+      } else {
+        const nowWord = /(?<![가-힣])지금(?:\s*(?:바로|당장))?(?=$|[\s.,?!~])/.exec(out);
+        if (nowWord) [minutes, kind, phrase] = [0, "after", nowWord[0]];
+      }
+      if (phrase !== null && Number.isFinite(minutes) && minutes < 1440) {
+        const at = kstParts(new Date(validNow(now).getTime() + minutes * 60000));
+        relative = { date: formatDate(at.year, at.month, at.day), time: buildTime(at.hour * 60 + at.minute, kind) };
+        out = out.replace(phrase, " ");
+      }
+    }
+    out = out.replace(/(?<![가-힣])이따가?(?=$|[\s.,?!~])/g, date && !hasDate && !relative ? "오늘" : " ");
+    out = out.replace(/(?<![가-힣])지금(?=$|[\s.,?!~])/g, " ");
+    return { text: out.replace(/\s+/g, " ").trim(), negated, relative, arrival };
+  }
+
+  // "8시까지 회사에 가야 돼" gives the arrival time, wherever the words sit in the sentence.
+  function hasArrivalMeaning(text) {
+    const place = "(?:(?:삼성\\s*)?(?:전자|sdi|에스디아이|기흥|천안|온양|회사|사업장)(?:에|으로|로)?\\s*)*";
+    return /도착/.test(text)
+      || new RegExp(`(?:시|반|분)\\s*까지\\s*${place}(?:출근|가야|가려|들어가)`, "i").test(text)
+      || /(?:회사|사업장)(?:에|로)?\s*.{0,14}(?:시|반|분)\s*까지\s*(?:가|들어가)/.test(text);
+  }
+
   function parseDates(cleaned, kst, spans) {
     const todayIso = formatDate(kst.year, kst.month, kst.day);
     const tomorrowIso = addDays(todayIso, 1);
@@ -368,6 +479,15 @@
       if (overlaps(spans, item.start, item.end)) continue;
       const offset = item.match[1] === "내년" ? 1 : item.match[1] === "작년" ? -1 : 0;
       addYmd(item.start, item.end, kst.year + offset, Number(item.match[2]), Number(item.match[3]), item.match[0]);
+    }
+
+    for (const item of findMatches(cleaned, /다음\s*달\s*(\d{1,2})\s*일/g)) {
+      const next = kst.month === 12 ? [kst.year + 1, 1] : [kst.year, kst.month + 1];
+      addYmd(item.start, item.end, next[0], next[1], Number(item.match[1]), item.match[0]);
+    }
+    for (const item of findMatches(cleaned, /(?:(하루|이틀|사흘|나흘|일주일)|(?<!\d)(\d{1,2})\s*일)\s*(?:뒤|후)/g)) {
+      const days = item.match[1] ? DAY_COUNTS[item.match[1]] : Number(item.match[2]);
+      consumeDateSpan(item.start, item.end, { kind: "resolved", date: addDays(todayIso, days) });
     }
 
     for (const item of findMatches(cleaned, /(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/g)) {
@@ -589,6 +709,7 @@
         leadingZeroColon,
         hour,
         minute,
+        spokenMinute: numMinStr !== undefined || sinoMinStr !== undefined,
       });
     }
     return tokens;
@@ -659,6 +780,7 @@
     const modPatterns = [
       ["approx", new RegExp(`^\\s*(?:전후)${boundary}`)],
       ["approx", new RegExp(`^\\s*(?:쯤|경|정도|무렵|가량|즈음)(?:에|으로)?${boundary}`)],
+      ["approx", /^\s*쯤에?/],
       ["after", new RegExp(`^\\s*(?:이후(?:로|에)?|넘어서|넘어|지나서|부터|후(?:에|로)?)${boundary}`)],
       ["before", new RegExp(`^\\s*(?:이전(?:에|으로)?|전에|전|까지)${boundary}`)],
     ];
@@ -720,8 +842,17 @@
         hasMention: false,
         time: null,
         midnightSplit: null,
-        question: { field: "time", message: "몇 시쯤 타시나요? 오전·오후와 함께 말씀해 주세요.", options: [] },
+        question: {
+          field: "time",
+          message: `${/첫\s*차|막\s*차/.test(cleaned) ? "첫차·막차로는 찾을 수 없습니다. " : ""}몇 시쯤 타시나요? 오전·오후와 함께 말씀해 주세요.`,
+          options: [],
+        },
       };
+    }
+
+    if (options.arrival) {
+      for (const t of tokens) addSpan(spans, t.start, parseSingleTimeModifier(cleaned, t.end, false).end);
+      return { hasMention: true, time: null, midnightSplit: null, question: arrivalQuestion };
     }
 
     if (tokens.length > 2) {
@@ -749,7 +880,10 @@
           addSpan(spans, t2.start, t2.end);
         }
         const i1 = interpretTimeToken(t1);
-        const i2 = interpretTimeToken(t2);
+        let i2 = interpretTimeToken(t2);
+        if (i1.status === "ok" && t1.meridiem && i2.status === "ambiguous") { // "아침 7시 아니 8시"
+          i2 = { status: "ok", hour: (i2.rawHour % 12) + (i1.meridiemGroup === "pm" ? 12 : 0), minute: i2.minute };
+        }
         const options = [];
         if (i1.status === "ok" && i2.status === "ok") {
           const time1 = buildTime(i1.hour * 60 + i1.minute, t1.hasApproxPrefix ? "approx" : "exact");
@@ -879,6 +1013,28 @@
       return { hasMention: true, time: null, midnightSplit: null, question: arrivalQuestion };
     }
 
+    // "7시 5분 전" is usually 6:55 but can also mean before 7:05, so the user picks.
+    const minutesBefore = tok.spokenMinute && /^\s*전(?!후)(?:에는|에|엔|까지|쯤)?(?=$|[\s.,?!~·\-])/.exec(cleaned.slice(tok.end));
+    if (minutesBefore) {
+      addSpan(spans, tok.start, tok.end + minutesBefore[0].length);
+      const at = interpretTimeToken(tok);
+      const total = at.hour * 60 + at.minute;
+      const early = at.status === "ok" ? buildTime(at.hour * 60 - at.minute, "exact") : null;
+      return {
+        hasMention: true,
+        time: null,
+        midnightSplit: null,
+        question: {
+          field: "time",
+          message: early ? `'${tok.raw}${minutesBefore[0]}'은(는) 어느 시각인가요?` : "탑승 시각을 오전·오후와 함께 다시 말씀해 주세요.",
+          options: early ? [
+            { label: early.target, patch: { time: early } },
+            { label: `${formatHHMM(total)} 이전`, patch: { time: buildTime(total, "before") } },
+          ] : [],
+        },
+      };
+    }
+
     const mod = parseSingleTimeModifier(cleaned, tok.end, tok.hasApproxPrefix);
     addSpan(spans, tok.start, mod.end);
 
@@ -898,7 +1054,7 @@
         midnightSplit: null,
         question: {
           field: "time",
-          message: `${tok.raw}이(가) 오전인가요, 오후인가요?`,
+          message: `'${tok.raw}'은(는) 오전인가요, 오후인가요?`,
           options: formatAmPmOptions(info.rawHour, info.minute, mod.kind),
         },
       };
@@ -935,7 +1091,7 @@
   function parseDirection(cleaned, spans) {
     let hasBoth = false;
     const found = new Set();
-    for (const item of findMatches(cleaned, /(출퇴근|출근|퇴근)(?:\s*(?:하는|할|하고|하는데|하려고|버스|셔틀|차|편|길|용))?/g)) {
+    for (const item of findMatches(cleaned, /(출퇴근|출근|퇴근)(?:\s*(?:하는데|하려고|하려는데|하는|하고|할라고|할라|할래|할게|하게|해서|해야|합니다|해요|이거든요?|이에요|이요|인데요?|버스|셔틀|(?:할|해|이야|이고|이지|으로|차|편|길|용)(?=$|[^가-힣]|(?:에|로|은|는|요)(?![가-힣])))(?:\s*(?:건데요?|거야|거지|거든요?|그러는데|되는데|돼요?)(?=$|[\s.,?!]))?)?/g)) {
       if (overlaps(spans, item.start, item.end)) continue;
       addSpan(spans, item.start, item.end);
       if (item.match[1] === "출퇴근") hasBoth = true;
@@ -1105,6 +1261,7 @@
           message: "천안의 어느 사업장인가요?",
           options: workplaceOptions(["천안", "삼성전자 천안"]),
         },
+        candidates: ["천안", "삼성전자 천안"],
       };
     }
     if (hasSdi) {
@@ -1116,12 +1273,14 @@
           message: "삼성SDI의 어느 사업장인가요?",
           options: workplaceOptions(["천안", "기흥"]),
         },
+        candidates: ["천안", "기흥"],
       };
     }
     if (hasSec) {
       return {
         hasMention: true,
         workplace: null,
+        candidates: ["삼성전자 천안"],
         question: {
           field: "workplace",
           message: "어느 사업장인가요?",
@@ -1200,14 +1359,14 @@
     let changed = true;
     while (changed && t.length > 2) {
       changed = false;
-      const multi = /^(.*?)(?:에서는|에서도|에서만|으로는|으로도|쪽에서|쪽으로|앞에서|앞으로|근처에서|에서|으로|부터|까지|가는|타는|오는|셔틀|버스)$/.exec(t);
+      const multi = /^(.*?)(?:이거든요?|이에요|인데요?|이요|이야|이고|에서는|에서도|에서만|으로는|으로도|쪽에서|쪽으로|앞에서|앞으로|근처에서|에서|으로|부터|까지|가는|타는|오는|셔틀|버스)$/.exec(t);
       if (multi && multi[1].length >= 2) {
         t = multi[1];
         changed = true;
         continue;
       }
       const last = t[t.length - 1];
-      if (STOP_PARTICLE_CHARS.includes(last) && t.length - 1 >= 2) {
+      if (STOP_PARTICLE_CHARS.includes(last) && t.length - 1 >= 2 && !t.endsWith("마을")) {
         t = t.slice(0, -1);
         changed = true;
         continue;
@@ -1234,7 +1393,7 @@
   }
 
   function extractStop(cleaned, spans) {
-    const remainder = buildRemainder(cleaned, spans);
+    const remainder = buildRemainder(cleaned, spans).replace(/첫\s*차|막\s*차|도착(?:[하해]\S*)?(?=$|\s)/g, " ").replace(/\s+/g, " ").trim();
     if (!remainder) return null;
 
     const rawTokens = remainder.split(" ").map(stripTokenEdges).filter(Boolean);
@@ -1270,8 +1429,12 @@
       addSpan(protectedStopSpans, item.start, item.end);
     }
 
-    const dateResult = parseDates(cleaned, kst, spans);
-    const timeResult = parseTimes(cleaned, kst, dateResult, spans, options);
+    let dateResult = parseDates(cleaned, kst, spans);
+    let timeResult = parseTimes(cleaned, kst, dateResult, spans, options);
+    if (options.relative) {
+      dateResult = { hasMention: true, status: "ok", date: options.relative.date, question: null, dateSpans: [] };
+      timeResult = { hasMention: true, time: options.relative.time, midnightSplit: null, question: null };
+    }
     const directionResult = parseDirection(cleaned, spans);
     const workplaceResult = parseWorkplace(cleaned, spans, protectedStopSpans);
     const exit = parseExit(cleaned, spans);
@@ -1333,9 +1496,10 @@
       if (norm.reason === "too_long") return textErrorQuery("입력은 200자 이하로 작성해 주세요.");
       return textErrorQuery("찾을 셔틀 내용을 입력해 주세요.");
     }
-    const analyzed = analyzeText(norm.text, now, {});
+    const speech = normalizeSpeech(norm.text, now);
+    const analyzed = analyzeText(speech.text, now, speech);
     return {
-      text: analyzed.text,
+      text: norm.text,
       date: analyzed.date,
       time: analyzed.time,
       direction: analyzed.direction,
@@ -1404,8 +1568,48 @@
     if (onlyTextError) return parse(norm.text, { now });
 
     let next = cloneQuery(query);
-    let workingText = norm.text;
+    const asked = (field) => next.questions.find((q) => q.field === field);
+    const speech = normalizeSpeech(norm.text, now, { date: Boolean(asked("date")), time: true });
+    if (speech.relative && next.date && next.date !== speech.relative.date) speech.relative = null;
+    let workingText = speech.text;
     let changed = false;
+
+    // A rejected value must not stay chosen.
+    for (const value of speech.negated) {
+      const rejected = analyzeText(value, now, {});
+      const blank = analyzeText("", now, {}).questions;
+      const clear = (field) => {
+        next[field] = null;
+        if (!asked(field)) upsertQuestion(next.questions, blank.find((q) => q.field === field));
+        changed = true;
+      };
+      if (rejected.date && rejected.date === next.date) { clear("date"); delete next.allowPast; }
+      if (rejected.time && next.time && rejected.time.target === next.time.target) clear("time");
+      if (rejected.direction && rejected.direction === next.direction) clear("direction");
+      if (rejected.workplace && rejected.workplace === next.workplace) { clear("workplace"); delete next.savedWorkplace; }
+      if (rejected.exit && rejected.exit === next.exit) { next.exit = null; delete next.stationNames; changed = true; }
+      if (rejected.stop && normalizeKey(rejected.stop) === normalizeKey(next.stop)) { clear("stop"); next.exit = null; delete next.stationNames; }
+    }
+
+    // Replies that point at the choices on screen.
+    if (next.questions.length === 1 && next.questions[0].options.length) {
+      const { field, options } = next.questions[0];
+      const ordinal = /^(?:(첫|두|세|네|다섯)\s*번째|(\d)\s*번째)(?:\s*(?:거|것|걸로))?(?:요|로|이요|로요)?$/.exec(workingText);
+      const index = ordinal ? ordinal[2] ? Number(ordinal[2]) - 1 : ["첫", "두", "세", "네", "다섯"].indexOf(ordinal[1]) : -1;
+      const yes = options.length === 1 && /^(?:응|네|예|어|맞아요?|그래요?|그거)$/.test(workingText);
+      const picked = yes ? options[0] : options[index];
+      if (picked) {
+        next = answer(next, field, picked.patch);
+        workingText = "";
+        changed = true;
+      }
+    }
+    workingText = workingText.replace(/(?:첫|두|세|네|다섯|\d)\s*번째(?:\s*(?:거|것|걸로))?/g, " ").replace(/\s+/g, " ").trim();
+
+    // "5번" alone is an exit of the stop already named, never a stop name.
+    if (asked("stop")) {
+      workingText = workingText.replace(/(?<![가-힣\d])(\d{1,2}|이?십?[일이삼사오육칠팔구]|이?십)\s*번(?!\s*출구)(?:이요|이에요|이야|으로|요)?(?=$|[\s.,?!~])/g, "$1번 출구");
+    }
 
     const holidayMatches = findMatches(workingText, HOLIDAY_REGEX);
     if (holidayMatches.length) {
@@ -1423,8 +1627,9 @@
     if (isAmPmTimeQuestion(timeQ)) {
       const quickTokens = extractTimeTokens(workingText, []);
       if (!quickTokens.length) {
-        const meridiemMatch = /(?:^|\s)(오전|아침|새벽|오후|저녁|낮|밤)(?:에|으로|쪽)?(?:이에요|예요|이요|요|입니다)?(?=$|[\s.,?!~·\-])/i.exec(workingText);
-        if (meridiemMatch) {
+        const meridiemMatch = /(?:^|\s)(오전|아침|새벽|오후|저녁|낮|밤)(?:에|으로|쪽)?(?:이에요|예요|이요|요|입니다|이지요?|이죠|이야|이고|이거든요?|인데요?)?(?=$|[\s.,?!~·\-])/i.exec(workingText);
+        const bothHalves = /오전|아침|새벽/.test(workingText) && /오후|저녁|낮|밤/.test(workingText);
+        if (meridiemMatch && !bothHalves) {
           const word = meridiemMatch[1];
           const isAm = ["오전", "아침", "새벽"].includes(word);
           const picked = timeQ.options.find((opt) => (isAm ? /^오전/.test(opt.label) : /^오후/.test(opt.label)));
@@ -1459,13 +1664,13 @@
     const stopQ = next.questions.find((q) => q.field === "stop");
     if (stopQ && Array.isArray(stopQ.options) && stopQ.options.length) {
       const showAllOpt = stopQ.options.find((o) => o.label === "모두 보기");
-      if (showAllOpt && /^(?:모두(?:\s*보기)?|전체(?:\s*보기)?|다\s*보여줘)(?:요)?[.,?!]?$/.test(workingText)) {
+      if (showAllOpt && /^(?:모두(?:\s*보기)?|전체(?:\s*보기)?|다\s*보여줘|아무\s*(?:거나|데나)|상관\s*없어)(?:요)?[.,?!]?$/.test(workingText)) {
         next = answer(next, "stop", showAllOpt.patch);
         workingText = "";
         changed = true;
       } else {
-        const normWorking = normalizeKey(workingText);
-        const exactOpt = stopQ.options.find((o) => normalizeKey(o.label) === normWorking);
+        const replies = [normalizeKey(norm.text), normalizeKey(workingText)];
+        const exactOpt = stopQ.options.find((o) => replies.includes(normalizeKey(o.label)));
         if (exactOpt) {
           next = answer(next, "stop", exactOpt.patch);
           workingText = "";
@@ -1474,8 +1679,8 @@
       }
     }
 
-    if (workingText) {
-      const analyzed = analyzeText(workingText, now, { baseDateHint: next.date });
+    if (workingText || speech.relative) {
+      const analyzed = analyzeText(workingText, now, { baseDateHint: next.date, relative: speech.relative, arrival: speech.arrival });
       const { meta } = analyzed;
 
       if (meta.timeResult.midnightSplit && (meta.dateResult.status === "ok" || meta.dateResult.status === "missing")) {
@@ -1536,9 +1741,16 @@
           delete next.savedWorkplace;
           next.questions = removeQuestion(next.questions, "workplace");
         } else {
-          next.workplace = null;
-          delete next.savedWorkplace;
-          upsertQuestion(next.questions, meta.workplaceResult.question);
+          // "천안" and then "전자요" narrows the choices already on screen.
+          const shown = asked("workplace")?.options || [];
+          const named = shown.filter((o) => meta.workplaceResult.candidates?.includes(o.patch.workplace));
+          if (named.length === 1) {
+            next = answer(next, "workplace", named[0].patch);
+          } else {
+            next.workplace = null;
+            delete next.savedWorkplace;
+            upsertQuestion(next.questions, meta.workplaceResult.question);
+          }
         }
       }
 
@@ -1589,6 +1801,31 @@
       groups.get(key).add(name);
     }
     return [...groups.values()].map((names) => [...names]);
+  }
+
+  // Distance in letters (자모), so 망보역 is one step from 망포역.
+  function soundDistance(a, b) {
+    const x = [...a.normalize("NFD")];
+    const y = [...b.normalize("NFD")];
+    let row = y.map((_, i) => i + 1);
+    x.forEach((ch, i) => {
+      let left = i + 1;
+      let corner = i;
+      row = row.map((up, j) => {
+        left = Math.min(up + 1, left + 1, corner + (ch === y[j] ? 0 : 1));
+        corner = up;
+        return left;
+      });
+    });
+    return row[row.length - 1];
+  }
+
+  function similarStations(stations, stop, exit) {
+    const wanted = normalizeKey(stop);
+    if (wanted.length < 3) return [];
+    const near = stations.filter(({ name }) => soundDistance(wanted, normalizeKey(name).replace(/\d+번.*$/, "")) <= 2);
+    const sameExit = exit ? near.filter(({ name }) => extractExitNumbers(name).has(exit)) : [];
+    return groupStationNames(sameExit.length ? sameExit : near).slice(0, 8);
   }
 
   function computeSearchWindow(query) {
@@ -1768,6 +2005,7 @@
     const viewData = [];
     const allNameMatches = [];
     const allFinalMatched = [];
+    const allStations = [];
 
     for (const { serviceDate, view } of views) {
       const rawStations = m.stopsFor(view.routes || [], query.workplace, query.direction);
@@ -1777,6 +2015,8 @@
         const trips = (station.trips || []).filter(({ stop }) => !stop.is_destination);
         if (trips.length) nonDestStations.push({ ...station, trips });
       }
+
+      allStations.push(...nonDestStations);
 
       if (hasStationNames) {
         const matched = nonDestStations.filter((s) => fixedNameSet.has(s.name));
@@ -1825,12 +2065,13 @@
 
     if (!hasStationNames) {
       if (!allFinalMatched.length && views.some(({ view }) => !view.infoOnly)) {
+        const near = similarStations(allStations, query.stop, query.exit);
         return {
           status: "question",
           questions: [{
             field: "stop",
-            message: `'${query.stop}' 정류장을 찾지 못했습니다. 잘못 인식됐다면 정류장 이름을 다시 말씀해 주세요.`,
-            options: [],
+            message: `'${query.stop}' 정류장을 찾지 못했습니다. ${near.length ? "혹시 이 정류장인가요?" : "잘못 인식됐다면 정류장 이름을 다시 말씀해 주세요."}`,
+            options: near.map((names) => ({ label: names[0], patch: { stop: names[0], exit: null, stationNames: names } })),
           }],
           notices,
           unknownTimeCount: 0,
@@ -1852,7 +2093,7 @@
           status: "question",
           questions: [{
             field: "stop",
-            message: `'${query.stop}'과(와) 일치하는 정류장이 여러 개입니다. 어느 정류장인가요?`,
+            message: `'${query.stop}'에 해당하는 정류장이 여러 개입니다. 어느 정류장인가요?`,
             options,
           }],
           notices,

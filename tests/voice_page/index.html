@@ -18,7 +18,7 @@ button,input{font:inherit;min-height:48px;border-radius:8px;border:1px solid var
 button{cursor:pointer;font-weight:600}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--link);outline-offset:2px}
 summary{font-size:20px;font-weight:700;padding-block:8px;cursor:pointer}
 form{display:flex;gap:8px;margin-bottom:8px}form input{flex:1}form button,.voice-candidate button{background:#b3121d;border-color:#b3121d;color:#fff}
-.voice-helper{display:none}
+.voice-helper{display:none}input::placeholder{color:var(--soft);opacity:1}
 .hint,.voice-candidate ul,.note{color:var(--soft);font-size:15px}
 .voice-status{font-weight:700;font-size:18px}
 .voice-output,.voice-choices,.voice-candidate{display:grid;gap:8px}.voice-choices button{text-align:start}
@@ -58,7 +58,8 @@ form{display:flex;gap:8px;margin-bottom:8px}form input{flex:1}form button,.voice
       stops.append(...c.trip.stops.map((s) => el("li", model.itineraryLabel(s))));
       picked.replaceChildren(el("strong", `선택: ${c.trip.name} · ${c.time} · ${c.stop.name}`), stops,
         el("p", "시험 페이지는 여기까지입니다. UVIS 앱은 열지 않습니다."));
-      picked.hidden = false; picked.scrollIntoView({ block: "nearest" }); return true;
+      picked.hidden = false; picked.scrollIntoView({ block: "nearest" });
+      log = [...log, `선택 → ${c.boardingDate} ${c.time} ${c.stop.name}`].slice(-40); draw(); return true;
     },
     onManual: () => { picked.replaceChildren(el("p", "실제 헬퍼에서는 정류장 이름 검색으로 넘어갑니다.")); picked.hidden = false; },
   });
@@ -66,16 +67,17 @@ form{display:flex;gap:8px;margin-bottom:8px}form input{flex:1}form button,.voice
   const input = panel.querySelector("input"); input.id = "spoken";
   const status = panel.querySelector(".voice-status");
   let said = "";
-  panel.addEventListener("submit", () => { said = input.value.trim(); picked.hidden = true; }, true);
+  panel.addEventListener("submit", () => { said = input.value.trim(); if (said) picked.hidden = true; }, true);
   panel.addEventListener("submit", () => { if (said) { log = [...log, `“${said}” → ${status.textContent}`].slice(-40); draw(); } });
   $("voice").append(panel);
   $("tests").append(...sampleSentences.map(([say, expect]) => { const li = document.createElement("li"); li.append(el("strong", say), el("span", expect)); return li; }));
   $("copy").onclick = async () => {
+    if (!log.length) { $("copied").textContent = "복사할 기록이 없습니다."; return; }
     const text = [navigator.userAgent, ...log].join("\n");
     try { await navigator.clipboard.writeText(text); $("copied").textContent = "복사했습니다. Claude 대화에 붙여넣으세요."; }
     catch (_) { $("copied").textContent = "복사가 막혔습니다. 기록을 길게 눌러 복사하세요."; }
   };
-  $("clear").onclick = () => { log = []; draw(); };
+  $("clear").onclick = () => { log = []; $("copied").textContent = ""; draw(); };
   draw();
   window.claude?.hot?.snapshot(() => ({ text: input.value }));
   const start = (d) => { if (d?.text && !input.value) input.value = d.text; };

@@ -66,7 +66,8 @@ for (const [text, stop, exit] of [["천안아산역에서 출근", "천안아산
 }
 test("direction", () => {
   assert.deepEqual(asks(parse("내일 오전 7시 망포역 SDI 천안 셔틀")), ["direction"]);
-  assert.deepEqual(asks(parse("내일 오전 7시 망포역 SDI 천안 출근 말고 퇴근")), ["direction"]);
+  const corrected = parse("내일 오전 7시 망포역 SDI 천안 출근 말고 퇴근"); // "Not A but B" is a clear choice of B.
+  assert.deepEqual([corrected.direction, asks(corrected)], ["퇴근", []]);
   assert.deepEqual(asks(parse("내일 오전 7시 SDI 천안 출근")), ["stop"]);
 });
 for (const bad of ["", "   ", null, undefined, 7, {}, "가".repeat(5000), "((([[[***\\d+$", "\u0000\u202e"]) {
