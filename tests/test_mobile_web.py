@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_same_station_in_three_workplaces():
     subprocess.run(["node", "-e", """
         const assert = require("node:assert/strict");
+        require("./chrome_extension/shuttle_engine.js");
         const model = require("./chrome_extension/mobile_model.js");
         const places = ["기흥", "천안", "삼성전자 천안"];
         assert.deepEqual(places.map(model.workplaceLabel), ["삼성SDI 기흥","삼성SDI 천안","삼성전자 천안"]);
@@ -175,3 +176,47 @@ global.fetch = async (url, options) => {
 """
     subprocess.run([node, "-e", script, str(ROOT / "chrome_extension" / "feedback.js")],
                    check=True, timeout=10)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is required")
+def test_same_named_stops_and_cheonan_companies_share_one_search():
+    subprocess.run(["node", "-e", """
+        const assert = require("node:assert/strict");
+        require("./chrome_extension/shuttle_engine.js");
+        const model = require("./chrome_extension/mobile_model.js");
+        const CH = "천안 통합";
+        const at = (lat) => ({lat, lng:127.1}); // 0.001 degree is about 111 m.
+        const run = (id, workplace, name, point, extra) => ({id, workplace, name:"노선"+id, direction:"퇴근", departure:"18:00",
+          stops:[{id:"s"+id, name, point, order:1, ...extra}]});
+        const names = (routes, workplace) => model.stopsFor(model.scheduleFor({mobile_commute:{routes}}).routes, workplace, "퇴근")
+          .map(s => [s.name, s.trips.length]);
+        const spelled = [run("1","천안","*가상역(천안)",at(36.8)), run("2","천안","가상역.",at(36.801)), run("3","천안","가상 역",null)];
+        assert.deepEqual(names(spelled,"천안"), [["가상역.",3]]);
+        // An equal name far away is another place, and so are different exits or gates.
+        assert.equal(names([run("1","천안","가상역",at(36.8)), run("2","천안","가상역",at(36.83))],"천안").length, 2);
+        assert.equal(names([run("1","천안","가상역1번출구",at(36.8)), run("2","천안","가상역11번출구",at(36.8))],"천안").length, 2);
+        assert.equal(names([run("1","천안","캠퍼스 11번홈",null), run("2","천안","캠퍼스 1-1번홈",null)],"천안").length, 2);
+
+        const routes = [run("1","천안","가상역",at(36.8)), run("2","삼성전자 천안","가상역(천안)",at(36.801)), run("3","기흥","가상역",at(36.8)),
+          run("4","천안","회사",at(36.9)), run("5","삼성전자 천안","회사",at(36.9))];
+        const schedule = model.scheduleFor({mobile_commute:{routes, service_days:{"토요일":{"천안":[routes[0]],"삼성전자 천안":[routes[1]]},"휴일":{"천안":[routes[0]]}}}});
+        assert.deepEqual(model.searchWorkplaces(["천안","기흥","삼성전자 천안"]), [CH,"기흥"]);
+        assert.deepEqual(model.searchWorkplaces(["천안","기흥"]), ["천안","기흥"]);
+        assert.equal(model.searchWorkplace("삼성전자 천안",[CH,"기흥"]), CH);
+        for (const mode of ["평일","토요일"]) {
+          const view = model.serviceView(schedule, CH, {mode});
+          const stop = model.stopsFor(view.routes, CH, "퇴근").find(s => s.name === "가상역");
+          assert.deepEqual(stop.trips.map(e => e.trip.workplace), ["천안","삼성전자 천안"]);
+          assert.deepEqual(stop.trips.map(e => e.stop.name), ["가상역","가상역(천안)"]); // UVIS needs the exact spelling.
+        }
+        const gates = model.stopsFor(model.serviceView(schedule, CH, {mode:"평일"}).routes, CH, "퇴근").filter(s => s.name === "회사");
+        assert.equal(gates.length, 2); // Each company has its own gate.
+        // One company without a timetable that day must be named, not hidden.
+        const holiday = model.serviceView(schedule, CH, {mode:"휴일"});
+        assert.equal(holiday.infoOnly, false);
+        assert.ok(holiday.notice.includes("삼성전자 천안: 휴일 시간표 미확인"), holiday.notice);
+        assert.deepEqual(holiday.routes.map(r => r.workplace), ["천안"]);
+        // Distance uses the closest recorded point of the merged stop.
+        const near = model.nearby(model.stopsFor(schedule.routes, CH, "퇴근").filter(s => s.name === "가상역"), at(36.801), (a,b,c,d) => Math.abs(a-c)*111000);
+        assert.equal(near[0].distance, 0);
+    """], cwd=ROOT, check=True)

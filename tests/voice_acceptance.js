@@ -50,7 +50,7 @@ for (const text of ["내일 자정", "내일 밤 12시 반", "오늘 밤 1시"])
   assert.ok(done.date && done.time.target.startsWith(text.includes("1시") ? "01" : "00"));
   assert.notEqual(question.options[0].patch.date, question.options[1].patch.date);
 });
-for (const [text, workplace] of [["삼성전자 천안", "삼성전자 천안"], ["삼성SDI 천안", "천안"], ["에스디아이 천안", "천안"], ["기흥", "기흥"], ["천안", null],
+for (const [text, workplace] of [["삼성전자 천안", "삼성전자 천안"], ["삼성SDI 천안", "천안"], ["에스디아이 천안", "천안"], ["기흥", "기흥"], ["천안", "천안 통합"], ["삼성SDI 천안이나 삼성전자 천안", "천안 통합"],
   ["삼성전자 화성", null], ["", null]]) {
   test(`workplace ${text}`, () => {
     const q = parse(`내일 오전 7시 망포역 1번 출구 ${text} 출근`);

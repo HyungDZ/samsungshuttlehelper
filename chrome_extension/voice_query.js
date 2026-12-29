@@ -3,7 +3,11 @@
   const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
   const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
   const OVERNIGHT_END = 3 * 60; // Boardings before 03:00 can belong to the previous service day.
-  const DEFAULT_WORKPLACES = ["천안", "기흥", "삼성전자 천안"];
+  // Same grouping as ShuttleMobileModel: both Cheonan companies are searched together.
+  const CHEONAN = "천안 통합";
+  const CHEONAN_MEMBERS = ["천안", "삼성전자 천안"];
+  const DEFAULT_WORKPLACES = [CHEONAN, "기흥"];
+  const membersOf = (name) => name === CHEONAN ? CHEONAN_MEMBERS : [name];
 
   // Common spoken abbreviations for shuttle stops.
   const STOP_ALIASES = [
@@ -57,7 +61,7 @@
     "저는", "나는", "제가", "내가", "우리", "회사", "사업장",
     // Hesitations, sentence endings and other speech left over once the values are taken out.
     "어", "음", "그", "저", "아", "네", "예", "응", "저기", "이제", "근데", "그런데", "그럼", "그러면", "그리고", "그냥", "당연히",
-    "이요", "이야", "야", "이고", "고", "인데", "인데요", "이거든", "이거든요", "거든", "이지", "이죠", "이에요", "예요", "입니다", "이면", "면",
+    "이나", "이랑", "이요", "이야", "야", "이고", "고", "인데", "인데요", "이거든", "이거든요", "거든", "이지", "이죠", "이에요", "예요", "입니다", "이면", "면",
     "거", "것", "거야", "거지", "거고", "건데", "건데요", "거든요", "걸로", "그러는데", "그래서",
     "해", "해줘", "해요", "돼", "돼요", "되나", "되나요", "되는데", "어때", "어때요", "좋겠어", "좋겠어요", "싶어", "싶은데",
     "탈게", "탈게요", "탈래", "탈라고", "탈거야", "탈건데", "타야", "바꿔", "바꿔줘", "바꿔주세요", "바꿀래", "바꿀게",
@@ -142,7 +146,7 @@
   const DATE_WORD = /내일|모레|글피|오늘|요일|\d\s*일(?!\s*번)|어제|다음\s*(?:주|달)|(?:하루|이틀|사흘|나흘|일주일)\s*(?:뒤|후)/;
 
   const normalizeKey = (value) => String(value || "").toLowerCase().replace(/\s+/g, "");
-  const defaultWorkplaceLabel = (name) => ["기흥", "천안"].includes(name) ? `삼성SDI ${name}` : name;
+  const defaultWorkplaceLabel = (name) => name === CHEONAN ? "천안 (삼성SDI·삼성전자)" : ["기흥", "천안"].includes(name) ? `삼성SDI ${name}` : name;
   const pad2 = (n) => String(n).padStart(2, "0");
 
   function validNow(now) {
@@ -1225,6 +1229,10 @@
       };
     }
 
+    if (resolved.size === 2 && CHEONAN_MEMBERS.every((name) => resolved.has(name))) {
+      return { hasMention: true, workplace: CHEONAN, question: null };
+    }
+
     if (resolved.size > 1) {
       return {
         hasMention: true,
@@ -1253,16 +1261,7 @@
     }
 
     if (hasCheonan) {
-      return {
-        hasMention: true,
-        workplace: null,
-        question: {
-          field: "workplace",
-          message: "천안의 어느 사업장인가요?",
-          options: workplaceOptions(["천안", "삼성전자 천안"]),
-        },
-        candidates: ["천안", "삼성전자 천안"],
-      };
+      return { hasMention: true, workplace: CHEONAN, question: null };
     }
     if (hasSdi) {
       return {
@@ -1489,6 +1488,17 @@
     };
   }
 
+  // "천안인데 전자 말고" leaves the other company.
+  function withoutCompany(workplace, negated, now) {
+    if (workplace !== CHEONAN) return workplace;
+    const out = new Set(negated.flatMap((value) => {
+      const { workplace: named, candidates } = analyzeText(value, now, {}).meta.workplaceResult;
+      return named ? membersOf(named) : candidates || [];
+    }));
+    const left = CHEONAN_MEMBERS.filter((name) => !out.has(name));
+    return left.length === 1 ? left[0] : workplace;
+  }
+
   function parse(text, { now = new Date() } = {}) {
     const norm = normalizeInput(text);
     if (!norm.ok) {
@@ -1503,7 +1513,7 @@
       date: analyzed.date,
       time: analyzed.time,
       direction: analyzed.direction,
-      workplace: analyzed.workplace,
+      workplace: withoutCompany(analyzed.workplace, speech.negated, now),
       stop: analyzed.stop,
       exit: analyzed.exit,
       questions: analyzed.questions,
@@ -1586,7 +1596,12 @@
       if (rejected.date && rejected.date === next.date) { clear("date"); delete next.allowPast; }
       if (rejected.time && next.time && rejected.time.target === next.time.target) clear("time");
       if (rejected.direction && rejected.direction === next.direction) clear("direction");
-      if (rejected.workplace && rejected.workplace === next.workplace) { clear("workplace"); delete next.savedWorkplace; }
+      if (rejected.workplace && (rejected.workplace === next.workplace || membersOf(rejected.workplace).includes(next.workplace))) {
+        clear("workplace");
+        delete next.savedWorkplace;
+      }
+      const left = withoutCompany(next.workplace, [value], now);
+      if (left !== next.workplace) { next.workplace = left; delete next.savedWorkplace; changed = true; }
       if (rejected.exit && rejected.exit === next.exit) { next.exit = null; delete next.stationNames; changed = true; }
       if (rejected.stop && normalizeKey(rejected.stop) === normalizeKey(next.stop)) { clear("stop"); next.exit = null; delete next.stationNames; }
     }
@@ -1736,16 +1751,21 @@
 
       if (meta.workplaceResult.hasMention) {
         changed = true;
+        const shown = (asked("workplace")?.options || []).flatMap((o) => membersOf(o.patch.workplace));
         if (meta.workplaceResult.workplace) {
           next.workplace = meta.workplaceResult.workplace;
+          // "SDI" and then "천안" means the one Cheonan company on screen.
+          const named = CHEONAN_MEMBERS.filter((name) => shown.includes(name));
+          if (next.workplace === CHEONAN && named.length === 1) next.workplace = named[0];
+          next.workplace = withoutCompany(next.workplace, speech.negated, now);
           delete next.savedWorkplace;
           next.questions = removeQuestion(next.questions, "workplace");
         } else {
-          // "천안" and then "전자요" narrows the choices already on screen.
-          const shown = asked("workplace")?.options || [];
-          const named = shown.filter((o) => meta.workplaceResult.candidates?.includes(o.patch.workplace));
+          // "천안" and then "전자요" narrows the choice already made or on screen.
+          const known = next.workplace ? membersOf(next.workplace) : shown;
+          const named = known.filter((name) => meta.workplaceResult.candidates?.includes(name));
           if (named.length === 1) {
-            next = answer(next, "workplace", named[0].patch);
+            next = answer(next, "workplace", { workplace: named[0] });
           } else {
             next.workplace = null;
             delete next.savedWorkplace;
@@ -1780,6 +1800,16 @@
     return next;
   }
 
+  // With results on screen, a bare company name ("전자요") narrows them. Anything else is a new search.
+  function followUp(query, text, { now = new Date() } = {}) {
+    const fresh = parse(text, { now });
+    if (query && !query.questions.length && !fresh.date && !fresh.time && !fresh.direction && !fresh.stop && !fresh.exit) {
+      const narrowed = refine(query, text, { now });
+      if (!narrowed.questions.length && narrowed.workplace !== query.workplace) return narrowed;
+    }
+    return fresh;
+  }
+
   function extractExitNumbers(stationName) {
     const numbers = new Set();
     const matches = findMatches(String(stationName || ""), /(?<!\d)(\d{1,2}(?:\s*(?:번\s*)?[,·/&~]\s*\d{1,2})*)\s*번\s*출구/g);
@@ -1793,10 +1823,10 @@
   }
 
   // Spelling variants such as spacing or a trailing period are one choice for the user.
-  function groupStationNames(stations) {
+  function groupStationNames(stations, stopKey) {
     const groups = new Map();
     for (const { name } of stations) {
-      const key = normalizeKey(name).replace(/[.·,\-]/g, "");
+      const key = stopKey(name);
       if (!groups.has(key)) groups.set(key, new Set());
       groups.get(key).add(name);
     }
@@ -1820,12 +1850,12 @@
     return row[row.length - 1];
   }
 
-  function similarStations(stations, stop, exit) {
+  function similarStations(stations, stop, exit, stopKey) {
     const wanted = normalizeKey(stop);
     if (wanted.length < 3) return [];
     const near = stations.filter(({ name }) => soundDistance(wanted, normalizeKey(name).replace(/\d+번.*$/, "")) <= 2);
     const sameExit = exit ? near.filter(({ name }) => extractExitNumbers(name).has(exit)) : [];
-    return groupStationNames(sameExit.length ? sameExit : near).slice(0, 8);
+    return groupStationNames(sameExit.length ? sameExit : near, stopKey).slice(0, 8);
   }
 
   function computeSearchWindow(query) {
@@ -1869,10 +1899,18 @@
   function prepareQuestions(query, workplaces, labelFn = defaultWorkplaceLabel) {
     const questions = (query.questions || []).map(cloneQuestion);
     const hasWpList = Array.isArray(workplaces) && workplaces.length > 0;
+    const known = hasWpList ? workplaces.flatMap(membersOf) : [];
+    const available = (name) => membersOf(name).some((member) => known.includes(member));
+    if (hasWpList && CHEONAN_MEMBERS.every((name) => known.includes(name))) {
+      workplaces = [...new Set(workplaces.map((name) => CHEONAN_MEMBERS.includes(name) ? CHEONAN : name))];
+    }
     if (hasWpList) {
       for (const q of questions) {
         if (q.field === "workplace" && q.options.length) {
-          const filtered = q.options.filter((opt) => workplaces.includes(opt.patch?.workplace));
+          // With one Cheonan company in this timetable, offer that company instead of the pair.
+          const filtered = q.options.filter((opt) => available(opt.patch?.workplace))
+            .flatMap((opt) => opt.patch.workplace !== CHEONAN || workplaces.includes(CHEONAN) ? opt
+              : workplaceOptions(CHEONAN_MEMBERS.filter((name) => known.includes(name)), labelFn));
           q.options = filtered.length ? filtered : workplaceOptions(workplaces, labelFn);
         }
       }
@@ -1896,7 +1934,7 @@
         ],
       });
     }
-    if (!query.workplace || (hasWpList && !workplaces.includes(query.workplace))) {
+    if (!query.workplace || (hasWpList && !available(query.workplace))) {
       missing.push({
         field: "workplace",
         message: "어느 사업장 통근버스인가요?",
@@ -1999,7 +2037,7 @@
     });
 
     const hasStationNames = Array.isArray(query.stationNames) && query.stationNames.length > 0;
-    const fixedNameSet = hasStationNames ? new Set(query.stationNames) : null;
+    const fixedNameSet = hasStationNames ? new Set(query.stationNames.map(m.stopKey)) : null;
     const stopTerm = normalizeKey(query.stop);
 
     const viewData = [];
@@ -2019,7 +2057,7 @@
       allStations.push(...nonDestStations);
 
       if (hasStationNames) {
-        const matched = nonDestStations.filter((s) => fixedNameSet.has(s.name));
+        const matched = nonDestStations.filter((s) => fixedNameSet.has(m.stopKey(s.name)));
         allFinalMatched.push(...matched);
         viewData.push({ serviceDate, view, matched });
         continue;
@@ -2038,7 +2076,7 @@
     }
 
     if (!hasStationNames && query.exit !== null && query.exit !== undefined && !allFinalMatched.length && allNameMatches.length) {
-      const similar = groupStationNames(allNameMatches);
+      const similar = groupStationNames(allNameMatches, m.stopKey);
       const similarNames = similar.flat();
       const options = similar.slice(0, 8).map((names) => ({
         label: names[0],
@@ -2065,7 +2103,7 @@
 
     if (!hasStationNames) {
       if (!allFinalMatched.length && views.some(({ view }) => !view.infoOnly)) {
-        const near = similarStations(allStations, query.stop, query.exit);
+        const near = similarStations(allStations, query.stop, query.exit, m.stopKey);
         return {
           status: "question",
           questions: [{
@@ -2078,7 +2116,7 @@
           candidates: [],
         };
       }
-      const groups = groupStationNames(allFinalMatched);
+      const groups = groupStationNames(allFinalMatched, m.stopKey);
       const uniqueNames = groups.flat();
       if (groups.length > 1) {
         const options = groups.slice(0, 8).map((names) => ({
@@ -2105,15 +2143,15 @@
 
     const idsByName = new Map();
     for (const s of allFinalMatched) {
-      if (!idsByName.has(s.name)) idsByName.set(s.name, new Set());
-      idsByName.get(s.name).add(s.id);
+      const key = m.stopKey(s.name);
+      if (!idsByName.has(key)) idsByName.set(key, new Set());
+      idsByName.get(key).add(s.id);
     }
     if ([...idsByName.values()].some((ids) => ids.size > 1)) {
       pushNotice("같은 이름의 정류장이 여러 곳 있습니다. 탑승 위치를 함께 확인해 주세요.");
     }
 
     const range = { start: query.time.start, end: query.time.end };
-    const wpLabel = m.workplaceLabel(query.workplace);
     const unknownKeys = new Set();
     const seenCandidates = new Set();
     const candidates = [];
@@ -2170,13 +2208,13 @@
             const desired = query.time.kind === "range" ? `${query.time.start}~${query.time.end}` : query.time.target;
             reasons.push(`희망 ${desired} · 승차 ${boardTime} (${formatDiffText(differenceMinutes)})`);
           }
-          reasons.push(`${query.direction} · ${wpLabel}`);
+          reasons.push(`${query.direction} · ${m.workplaceLabel(trip.workplace)}`);
           reasons.push(boardingDate === serviceDate
             ? `${dateLabel(serviceDate)} 운행`
             : `${dateLabel(serviceDate)} 운행 · ${dateLabel(boardingDate)} 탑승`);
 
           candidates.push({
-            workplace: query.workplace,
+            workplace: trip.workplace,
             direction: query.direction,
             serviceDate,
             boardingDate,
@@ -2219,7 +2257,7 @@
     };
   }
 
-  const voiceQuery = { parse, answer, refine, resolve };
+  const voiceQuery = { parse, answer, refine, followUp, resolve };
   if (typeof module === "object" && module.exports) module.exports = voiceQuery;
   else global.ShuttleVoiceQuery = voiceQuery;
 })(globalThis);

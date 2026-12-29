@@ -118,7 +118,7 @@
       const when = candidate.direction === "퇴근" ? `${candidate.time} 사업장 출발` : `${candidate.time} 승차`;
       card.append(node("strong", `${dateLabel(candidate.boardingDate)} ${when}`),
         node("span", `${candidate.stop.name}${candidate.direction === "퇴근" ? " · " + label : ""}`),
-        node("span", candidate.trip.name));
+        node("span", `${model.workplaceLabel(candidate.workplace)} · ${candidate.trip.name}`));
       const reasons = node("ul");
       reasons.setAttribute("aria-label", "일치 근거");
       for (const reason of candidate.reasons) reasons.append(node("li", reason));
@@ -170,7 +170,7 @@
         return;
       }
       const waiting = query && output.querySelector(".voice-choices");
-      run((now) => waiting ? engine.refine(query, text, { now }) : engine.parse(text, { now }), false);
+      run((now) => waiting ? engine.refine(query, text, { now }) : engine.followUp(query, text, { now }), false);
     });
     return box;
   }

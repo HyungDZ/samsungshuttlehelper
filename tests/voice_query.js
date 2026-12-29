@@ -493,12 +493,10 @@ function runAllTests() {
     assert.equal(vq.parse("내일 오전 7시 하늘역 삼성에스디아이 기흥 출근", { now: NOW }).workplace, "기흥");
     assert.equal(vq.parse("내일 오전 7시 하늘역 기흥 출근", { now: NOW }).workplace, "기흥");
 
-    const cheonanAmbig = vq.parse("내일 오전 7시 하늘역 천안 출근", { now: NOW });
-    assert.equal(cheonanAmbig.workplace, null);
-    assert.deepEqual(
-      cheonanAmbig.questions.find((q) => q.field === "workplace").options.map((o) => o.patch.workplace),
-      ["천안", "삼성전자 천안"]
-    );
+    // "천안"은 두 회사를 함께 찾는다.
+    const cheonan = vq.parse("내일 오전 7시 하늘역 천안 출근", { now: NOW });
+    assert.equal(cheonan.workplace, "천안 통합");
+    assert.deepEqual(cheonan.questions, []);
 
     for (const unsupported of ["삼성전자 기흥", "삼성전자 화성", "삼성전자 평택"]) {
       const q = vq.parse(`내일 오전 7시 하늘역 ${unsupported} 출근`, { now: NOW });

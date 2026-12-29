@@ -44,8 +44,18 @@
   say("내일 오전 7시쯤 망포역 1번 출구에서 출근하는 셔틀 찾아줘.");
   check(!$(".voice-candidate"), "candidates shown before the workplace was confirmed");
   check($(".voice-choices"), "missing workplace was not asked: " + status());
-  byText("삼성SDI 천안").click();
+  byText("천안 (삼성SDI·삼성전자)").click();
   let cards = [...root.querySelectorAll(".voice-candidate")];
+  check(cards.length === 3, `expected runs of both companies, got ${cards.length}`);
+  check(cards.some((card) => card.textContent.includes("삼성전자 천안 · 합성 3호"))
+    && cards.some((card) => card.textContent.includes("삼성SDI 천안 · 합성 1호")), "company missing on a run");
+  cards.find((card) => card.textContent.includes("삼성전자 천안")).querySelector("button").click();
+  check($(".trip-name").textContent.includes("삼성전자 천안 · 합성 3호"), "detail does not name the company");
+  check([...root.querySelectorAll(".trip-picker option")].some((option) => option.textContent.includes("삼성SDI 천안"))
+    , "departures of the other company missing from the shared stop");
+  byText("목록으로").click();
+  say("에스디아이요");
+  cards = [...root.querySelectorAll(".voice-candidate")];
   check(cards.length === 2, `expected 2 runs, got ${cards.length}: ${$(".voice-search").textContent}`);
   check(cards[0].textContent.includes("07:05") && cards[1].textContent.includes("07:20"), "wrong order");
   check(cards.every((card) => card.querySelectorAll("li").length >= 2), "match reasons missing");
@@ -81,19 +91,20 @@
   byText("직접 검색하기").click();
   check(!$(".voice-search").open && root.activeElement === $(".stop-search input"), "manual search fallback failed");
 
-  const engine = ShuttleVoiceQuery.parse;
-  ShuttleVoiceQuery.parse = () => { throw new Error("broken"); };
+  const engine = ShuttleVoiceQuery.followUp;
+  ShuttleVoiceQuery.followUp = () => { throw new Error("broken"); };
   $(".voice-search").open = true;
   say("내일");
   check(status().includes("직접 검색"), "engine failure did not stop safely");
-  ShuttleVoiceQuery.parse = engine;
+  ShuttleVoiceQuery.followUp = engine;
 
-  root.querySelector(".workplace").value = "삼성전자 천안";
+  check([...root.querySelectorAll(".workplace option")].map((option) => option.value).join() === ",천안 통합", "companies are not one search choice");
+  root.querySelector(".workplace").value = "천안 통합";
   root.querySelector(".workplace").dispatchEvent(new Event("change"));
   $(".voice-search").open = true;
   say("내일 오전 7시쯤 망포역 1번 출구에서 출근");
   check($(".voice-understood")?.textContent.includes("내 사업장 설정"), "saved workplace not disclosed");
-  check(root.querySelectorAll(".voice-candidate").length === 1 && $(".voice-candidate").textContent.includes("07:02"), "saved workplace not used");
+  check(root.querySelectorAll(".voice-candidate").length === 3 && saved.shuttleWorkplace === "천안", "saved workplace not used");
   check(network === 0 && !JSON.stringify(saved).includes("찾아줘") && !JSON.stringify(saved).includes("7시"), "speech text left the panel");
   document.body.dataset.flowResult = "passed";
 })().catch((error) => { document.body.dataset.flowResult = String(error.message || error).slice(0, 900); });

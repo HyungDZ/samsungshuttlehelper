@@ -12,7 +12,7 @@ function talk(text, at = base) {
   const now = new Date(at);
   let query, result;
   for (const turn of text.split(" > ")) {
-    query = result?.status === "question" ? engine.refine(query, turn, { now }) : engine.parse(turn, { now });
+    query = result?.status === "question" ? engine.refine(query, turn, { now }) : engine.followUp(query, turn, { now });
     result = engine.resolve(schedule, query, { model, workplaces, now });
     if (result.status === "question") query = { ...query, questions: result.questions };
   }
@@ -80,6 +80,14 @@ const understood = [
   [`${noExit} > 5번`, "12-30 | 06:30~07:30 | 망포역 5 | 출근 | 기흥"],
   [`${noExit} > 1번 출구입니다`, morning],
   [`${noExit} > 그거 말고`, "12-30 | 06:30~07:30 | 망포역 | 출근 | 기흥"],
+  [`${noPlace} 천안`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 천안 통합"],
+  ["내일 오후 6시쯤 영통역 퇴근 천안", "12-30 | 17:30~18:30 | 영통역 | 퇴근 | 천안 통합"],
+  [`${noPlace} > 천안이요`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 천안 통합"],
+  [`${noPlace} 천안인데 전자 말고`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 천안"],
+  [`${noPlace} 천안 > 전자 말고`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 천안"],
+  [`${noPlace} > 에스디아이 > 천안이요`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 천안"],
+  [`${noPlace} > 전자요`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 삼성전자 천안"],
+  [`${noPlace} 천안 > 기흥이요`, morning],
   [`${noPlace} 천안 > 전자요`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 삼성전자 천안"],
   [`${noPlace} 천안 > 에스디아이`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 천안"],
   [`${noPlace} 삼성 전자 천안`, "12-30 | 06:30~07:30 | 망포역 1 | 출근 | 삼성전자 천안"],

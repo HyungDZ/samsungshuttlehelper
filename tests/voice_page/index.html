@@ -56,7 +56,7 @@ form{display:flex;gap:8px;margin-bottom:8px}form input{flex:1}form button,.voice
     onSelect: (c) => {
       const stops = document.createElement("ol");
       stops.append(...c.trip.stops.map((s) => el("li", model.itineraryLabel(s))));
-      picked.replaceChildren(el("strong", `선택: ${c.trip.name} · ${c.time} · ${c.stop.name}`), stops,
+      picked.replaceChildren(el("strong", `선택: ${model.workplaceLabel(c.workplace)} · ${c.trip.name} · ${c.time} · ${c.stop.name}`), stops,
         el("p", "시험 페이지는 여기까지입니다. UVIS 앱은 열지 않습니다."));
       picked.hidden = false; picked.scrollIntoView({ block: "nearest" });
       log = [...log, `선택 → ${c.boardingDate} ${c.time} ${c.stop.name}`].slice(-40); draw(); return true;

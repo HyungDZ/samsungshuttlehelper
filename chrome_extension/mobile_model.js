@@ -1,6 +1,22 @@
 /* Shared timetable and map helpers for both extension overlays. */
 (function (global) {
   const normalize = (value) => String(value || "").toLowerCase().replace(/\s/g, "");
+  // One stop is written several ways: "망포역8번출구.", "*삿뽀로", "수내역(천안)".
+  const stopKey = (value) => normalize(value).replace(/^\*+/, "").replace(/[._·,]+(?=\(천안\)$|$)/, "").replace(/\(천안\)$/, "");
+  const SAME_STOP_M = 500; // Farther apart, an equal name is another place.
+
+  // Both Cheonan companies are searched together. Every run keeps its own workplace.
+  const CHEONAN = "천안 통합";
+  const CHEONAN_MEMBERS = ["천안", "삼성전자 천안"];
+  const workplaceMembers = (name) => name === CHEONAN ? CHEONAN_MEMBERS : [name];
+  function searchWorkplaces(names) {
+    const joined = CHEONAN_MEMBERS.every((name) => names.includes(name));
+    return [...new Set(names.map((name) => joined && CHEONAN_MEMBERS.includes(name) ? CHEONAN : name))];
+  }
+  function searchWorkplace(name, available) {
+    return CHEONAN_MEMBERS.includes(name) && available.includes(CHEONAN) ? CHEONAN : name;
+  }
+
   const time = (value) => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : "";
   const hasCoordinates = (point) => point && Number.isFinite(point.lat) && Number.isFinite(point.lng)
     && Math.abs(point.lat) < 85 && Math.abs(point.lng) <= 180;
@@ -76,21 +92,25 @@
         runsById.get(id).add(trip.id);
       }
     }
-    for (const trip of schedule.routes) {
-      for (const stop of trip.stops) {
-        const name = normalize(stop.name);
-        if (!hasCoordinates(stop.point) || stop.is_destination || /^(회사|천안캠퍼스|천안사업장|기흥사업장|기흥sdi|삼성sdi(\((천안|기흥)\))?)$/.test(name)) continue;
+    const rows = schedule.routes.flatMap((trip) => trip.stops.map((stop) => ({ trip, stop })));
+    // Located stops first, so a stop without coordinates joins the place its name already has.
+    for (const located of [true, false]) {
+      for (const { trip, stop } of rows) {
+        if (Boolean(hasCoordinates(stop.point)) !== located) continue;
         const id = scope(trip, stop);
         if (ids.has(id)) continue;
-        const key = JSON.stringify([trip.workplace, trip.direction, name]);
+        const name = stopKey(stop.name);
+        const ownGate = stop.is_destination || /^(회사|천안캠퍼스|천안사업장|기흥사업장|기흥sdi|삼성sdi)/.test(name);
+        const place = !ownGate && CHEONAN_MEMBERS.includes(trip.workplace) ? CHEONAN : trip.workplace;
+        const key = JSON.stringify([place, trip.direction, name, Boolean(stop.is_destination)]);
         if (!groups.has(key)) groups.set(key, []);
         const locations = groups.get(key);
-        const { lat, lng } = stop.point;
         const runs = runsById.get(id);
         // Keep the timetable display grouping while preserving distinct occurrences in one run.
         const same = locations.find(({ representative, runIds }) =>
           ![...runs].some((run) => runIds.has(run)) &&
-          global.ShuttleEngine.haversineM(lat, lng, representative.point.lat, representative.point.lng) <= 15 &&
+          (!located || !hasCoordinates(representative.point) || global.ShuttleEngine.haversineM(stop.point.lat, stop.point.lng,
+            representative.point.lat, representative.point.lng) <= SAME_STOP_M) &&
           !(hasDifferentRepresentative(representative, stop) &&
             (hasRoadsideEvidence(representative) || hasRoadsideEvidence(stop))));
         if (same) for (const run of runs) same.runIds.add(run);
@@ -105,18 +125,20 @@
           stop = { ...stop, boarding_time: "" };
         }
         const id = ids.get(scope(trip, stop));
-        return id && id !== stop.id ? { ...stop, id, originalId: stop.id } : stop;
+        return id && id !== stop.id ? { ...stop, id, originalId: stop.originalId || stop.id } : stop;
       }),
     })) };
   }
 
   function stopsFor(routes, workplace, direction) {
     const stops = new Map();
+    const members = workplaceMembers(workplace);
     for (const trip of routes) {
-      if (trip.workplace !== workplace || trip.direction !== direction) continue;
+      if (!members.includes(trip.workplace) || trip.direction !== direction) continue;
       for (const stop of trip.stops) {
         if (!stops.has(stop.id)) stops.set(stop.id, { ...stop, workplace, direction, trips: [] });
         const station = stops.get(stop.id);
+        if (stop.name.length < station.name.length) station.name = stop.name; // Shortest spelling for the list.
         station.trips.push({ trip, stop });
       }
     }
@@ -132,7 +154,9 @@
   function nearby(stops, origin, distance) {
     if (!origin) return [];
     return stops.filter((stop) => !stop.is_destination && hasCoordinates(stop.point))
-      .map((stop) => ({ stop, meters: distance(origin.lat, origin.lng, stop.point.lat, stop.point.lng) }))
+      .map((stop) => ({ stop, meters: Math.min(...[stop, ...(stop.trips || []).map((entry) => entry.stop)]
+        .filter((place) => hasCoordinates(place?.point))
+        .map(({ point }) => distance(origin.lat, origin.lng, point.lat, point.lng))) }))
       .filter(({ meters }) => meters <= 3000)
       .sort((a, b) => a.meters - b.meters)
       .map(({ stop, meters }) => ({ ...stop, distance: Math.round(meters) }));
@@ -149,7 +173,7 @@
   function search(stops, query) {
     const term = normalize(query);
     return term ? stops.filter((stop) => normalize(stop.name).includes(term)
-      || (stop.trips || []).some(({ trip }) => normalize(trip?.name).includes(term))) : [];
+      || (stop.trips || []).some((entry) => normalize(entry.stop?.name).includes(term) || normalize(entry.trip?.name).includes(term))) : [];
   }
 
   function initialDay() {
@@ -158,6 +182,7 @@
 
   // Calendar dates resolve weekdays only. UVIS special days require explicit selection.
   function serviceView(schedule, workplace, choice) {
+    if (workplace === CHEONAN) return joinedView(schedule, choice);
     const auto = choice.mode === "날짜 선택";
     const weekday = auto ? new Date(choice.date + "T00:00:00Z").getUTCDay() : null;
     const day = auto ? ["휴일", "월요일", "평일", "평일", "평일", "평일", "토요일"][weekday] : choice.mode;
@@ -204,6 +229,22 @@
     return { routes, infoOnly: false, notice: auto
       ? heading + "공휴일·패밀리데이는 직접 선택하세요."
       : workplace === "천안" ? "평일 기본표 · 금요일 한정편 포함, 휴일 다음 날 전용편 제외" : "평일 기본표" };
+  }
+
+  function joinedView(schedule, choice) {
+    const members = CHEONAN_MEMBERS.filter((name) => schedule.routes.some((trip) => trip.workplace === name));
+    if (members.length < 2) return serviceView(schedule, members[0] || CHEONAN_MEMBERS[0], choice);
+    const views = members.map((name) => ({ name, view: serviceView(schedule, name, choice) }));
+    const heading = choice.mode === "날짜 선택" ? choice.date + " · 요일 기준 참고 · " : "";
+    const service_day = views.find(({ view }) => view.service_day)?.view.service_day;
+    const routes = views.flatMap(({ view }) => view.routes);
+    return {
+      routes: service_day ? groupStopLocations({ routes }).routes : routes, // Weekday stops are grouped already.
+      ...(service_day ? { service_day } : {}),
+      infoOnly: views.every(({ view }) => view.infoOnly),
+      notice: heading + views.map(({ name, view }) =>
+        `${workplaceLabel(name)}: ${view.notice.replace(heading, "").replace(name + " ", "")}`).join(" / "),
+    };
   }
 
   function serviceControl(choice, view, change) {
@@ -298,7 +339,9 @@
   }
 
   function routeCatalog(routes, workplace, { range, direction: onlyDirection, initialDirection, workType = "ALL" } = {}) {
-    const trips = routes.filter((trip) => trip.workplace === workplace && (!onlyDirection || trip.direction === onlyDirection)
+    const members = workplaceMembers(workplace);
+    const site = members.length > 1 ? workplaceLabel(workplace) : workplace;
+    const trips = routes.filter((trip) => members.includes(trip.workplace) && (!onlyDirection || trip.direction === onlyDirection)
       && matchesWorkType(trip, workType)
       && (!range || (trip.direction === "출근" ? trip.stops.some((stop) => matchesStopTime(stop, range, trip))
         : matchesStopTime(null, range, trip))));
@@ -321,7 +364,7 @@
     catalog.className = "shuttle-route-catalog";
     const scope = onlyDirection || "전체";
     const serviceDay = trips[0].service_day || "평일";
-    const summary = node("summary", `${workplace} ${range ? "시간대에 맞는 노선" : `${serviceDay} ${scope} 노선`} · ${trips.length}회차`);
+    const summary = node("summary", `${site} ${range ? "시간대에 맞는 노선" : `${serviceDay} ${scope} 노선`} · ${trips.length}회차`);
     const controls = node("div");
     const direction = node("select");
     direction.setAttribute("aria-label", "운행 구분");
@@ -343,16 +386,16 @@
         && ([trip.name, range ? "" : trip.uvis_card?.stop_summary].some((part) => normalize(part).includes(term))
           || trip.stops.some((stop) => matchesStopTime(stop, range, trip) && normalize(stop.name).includes(term))));
       count.textContent = `검색 결과 ${matches.length}회차`;
-      summary.textContent = `${workplace} ${serviceDay} ${direction.value} · ${matches.length}회차`;
+      summary.textContent = `${site} ${serviceDay} ${direction.value} · ${matches.length}회차`;
       list.replaceChildren(...matches.map((trip) => {
         const item = node("details");
         const end = trip.uvis_card?.end_time;
-        item.append(node("summary", `${trip.departure}${end && trip.same_departure_variant ? " → " + end : ""} · ${trip.direction} · ${trip.name}`),
+        item.append(node("summary", `${trip.departure}${end && trip.same_departure_variant ? " → " + end : ""} · ${trip.direction} · ${members.length > 1 ? workplaceLabel(trip.workplace) + " · " : ""}${trip.name}`),
           node("p", `UVIS 출발 ${trip.departure}${end ? ` · 종료 ${end}` : ""}`));
         if (trip.campus_segment) item.append(node("p", "공동 운행편 · 천안사업장 이용 구간만 표시합니다."));
         if (trip.stops.length) {
           const stops = node("ol");
-          const cheonan = workplace === "삼성전자 천안";
+          const cheonan = trip.workplace === "삼성전자 천안";
           if (cheonan) {
             stops.className = "cheonan-line";
             stops.setAttribute("aria-label", "운행 순서");
@@ -382,7 +425,7 @@
     };
     if (initialDirection && !onlyDirection) {
       direction.value = initialDirection;
-      summary.textContent = `${workplace} ${serviceDay} ${initialDirection} · ${trips.filter(t => t.direction === initialDirection).length}회차`;
+      summary.textContent = `${site} ${serviceDay} ${initialDirection} · ${trips.filter(t => t.direction === initialDirection).length}회차`;
     }
     if (onlyDirection) direction.value = onlyDirection;
     direction.addEventListener("change", update);
@@ -793,8 +836,9 @@
     })[result?.status] || "UVIS에서 현재 화면을 확인하고 아래 기준으로 해당 회차를 찾아 주세요.";
   }
 
-  const workplaceLabel = name => ["기흥", "천안"].includes(name) ? `삼성SDI ${name}` : name;
-  const model = { workplaceLabel, timetableOnly, timetableNotice, initialDay, serviceView, serviceControl, scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
+  const workplaceLabel = name => name === CHEONAN ? "천안 (삼성SDI·삼성전자)"
+    : ["기흥", "천안"].includes(name) ? `삼성SDI ${name}` : name;
+  const model = { workplaceLabel, workplaceMembers, searchWorkplaces, searchWorkplace, stopKey, timetableOnly, timetableNotice, initialDay, serviceView, serviceControl, scheduleFor, stopsFor, nearby, nearbyMessage, routeHelp, search, serviceDayNotice, bindSheetSwipe,
     timeLabel, departureLabel, departureOption, orderedEntries,
     matchesWorkType, entryKey, chooseEntry, preference, centerMap, itineraryLabel, stopTime,
     matchesStopTime, filterStops, timeRangeControl,
