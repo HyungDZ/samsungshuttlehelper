@@ -80,3 +80,4 @@
 /android_voice/*
 !/android_voice/*.java
 !/android_voice/AndroidManifest.xml
+!/android_voice/build.py
