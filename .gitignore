@@ -71,3 +71,12 @@
 !/docs/samsung-shuttle-helper-user-guide-1.7.67.pdf
 !/notices.json
 !/tests/test_updates.py
+!/tests/test_voice_search.py
+!/tests/voice_query.js
+!/tests/voice_acceptance.js
+!/tests/voice_browser.js
+!/tests/VoicePolicyTest.java
+!/android_voice/
+/android_voice/*
+!/android_voice/*.java
+!/android_voice/AndroidManifest.xml
