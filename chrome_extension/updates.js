@@ -2,6 +2,9 @@ globalThis.ShuttleUpdates = (() => {
   const api = globalThis.chrome?.runtime?.getManifest ? globalThis.chrome : globalThis.browser;
   const repo = "https://github.com/HyungDZ/samsungshuttlehelper/releases";
   const room = "https://open.kakao.com/o/gxQSEf2i";
+  const android = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === "Android"
+    || (navigator.maxTouchPoints > 0 && /^Linux arm/i.test(navigator.platform));
+  const canInstall = !android && !/iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   const version = api?.runtime?.getManifest?.().version || "";
   function newer(next, current) {
     if (![next, current].every(v => /^\d+\.\d+\.\d+$/.test(v))) return false;
@@ -69,16 +72,32 @@ globalThis.ShuttleUpdates = (() => {
         const msg = el("p", status);
         msg.setAttribute("role", "status"); content.append(msg);
       }
-      if (available) {
+      const auto = el("label"), toggle = el("input");
+      toggle.type = "checkbox"; toggle.checked = prefs.auto !== false;
+      toggle.onchange = () => save({auto:toggle.checked});
+      auto.append(toggle, canInstall ? " 새 버전과 시간표 자동 업데이트" : " 시간표 자동 업데이트");
+      content.append(auto);
+      if (data.timetable) content.append(el("p", "시간표는 " + data.timetable + " 버전으로 자동 업데이트했어요."));
+      const openUpdater = () => api.runtime.sendMessage({type:"shuttle-open-updater"}).catch(() => {
+        status = "업데이트 화면을 열지 못했습니다. 페이지를 새로고침하세요."; render(); });
+      if (canInstall) content.append(button("자동 업데이트 설정", openUpdater));
+      if (data.ready) {
+        const box = el("section"); box.className = "banner";
+        box.append(el("strong", data.ready + " 업데이트를 받았어요"), button("다시 시작하고 적용", openUpdater));
+        bar.append(box);
+      }
+      if (available && data.ready !== v) {
         const url = repo + "/download/v" + v + "/samsung_shuttle_helper_" + v + ".zip";
         const download = link("설치 ZIP 다운로드", url);
         download.className = "primary";
         content.append(el("strong", version + " → " + v), el("p", data.latest.notes), download,
           link("변경사항", repo + "/tag/v" + v),
+          el("p", canInstall ? "자동 업데이트를 설정하면 ZIP을 다시 설치하지 않아도 됩니다." : "이 기기에서는 프로그램을 자동으로 바꿀 수 없습니다."),
           el("p", "다운로드 후 직접 설치해 주세요. Orion에서는 ZIP을 풀지 마세요."));
         if (banner) {
           const box = el("section"); box.className = "banner";
           box.append(el("strong", "새 버전 " + v + " 출시"),
+            ...(canInstall ? [button("지금 업데이트", openUpdater)] : []),
             button("업데이트 안내", () => { details.open = true; download.focus(); }),
             button("24시간 뒤에", () => save({later:v, until:Date.now()+86400000})),
             button("이 버전 숨기기", () => save({skip:v})));
@@ -117,7 +136,7 @@ globalThis.ShuttleUpdates = (() => {
       api.storage.onChanged?.addListener((changes, area) => {
         if (area !== "local" || (!changes.shuttleNews && !changes.shuttleNoticePrefs)) return;
         if (changes.shuttleNoticePrefs) prefs = changes.shuttleNoticePrefs.newValue || {};
-        if (changes.shuttleNews?.newValue && !busy) { data = changes.shuttleNews.newValue; status = ""; }
+        if (changes.shuttleNews?.newValue && !busy) { data = {...data, ...changes.shuttleNews.newValue}; status = ""; }
         render();
       });
     } catch {}

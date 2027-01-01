@@ -91,3 +91,4 @@
 !/tests/test_favorites.py
 !/tests/favorites.js
 !/tests/favorites_browser.js
+!/tests/auto_update.js

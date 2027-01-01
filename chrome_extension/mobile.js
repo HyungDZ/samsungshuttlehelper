@@ -143,13 +143,23 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   const companyOf = (trip) => model.workplaceMembers(workplace).length > 1 ? model.workplaceLabel(trip.workplace) : "";
   const withCompany = (trip, text) => [companyOf(trip), text].filter(Boolean).join(" · ");
 
+  // The bundled timetable, unless the worker has stored the one from a newer release.
+  async function freshTimetable() {
+    try {
+      const key = "shuttleTimetableVersion";
+      const version = (await bounded(storage.local.get([key]), 1200))?.[key];
+      if (!version || !globalThis.ShuttleUpdates?.newer(version, api.runtime.getManifest().version)) return null;
+      return (await bounded(storage.local.get(["shuttleTimetable"]), 4000))?.shuttleTimetable;
+    } catch (_) { return null; }
+  }
+
   async function loadAssets() {
     if (loadState === "ready") return;
     loadState = "loading";
     if (!panel.hidden) render();
     try {
       const assets = standalone ? await loadLocalAssets()
-        : bundled ? { css: bundled.css, master: bundled.read() }
+        : bundled ? { css: bundled.css, master: await freshTimetable() || bundled.read() }
         : await bounded(api?.runtime?.sendMessage?.({ type: "shuttle-local-assets" }), 5000);
       if (assets?.css) {
         css.textContent = assets.css;

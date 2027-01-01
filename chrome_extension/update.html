@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>셔틀헬퍼 업데이트</title>
+  <style>
+    body { max-width: 560px; margin: 40px auto; padding: 0 16px; font: 16px/1.6 "Malgun Gothic", system-ui, sans-serif; color: #193440; }
+    h1 { font-size: 22px; }
+    button { min-height: 48px; padding: 8px 16px; margin: 4px 6px 4px 0; border: 1px solid #11645a; border-radius: 10px; background: #fff; color: #11645a; font: inherit; cursor: pointer; }
+    button.primary { background: #11645a; color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { font-weight: 700; }
+    .hint { color: #405960; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>셔틀헬퍼 업데이트</h1>
+  <p id="version"></p>
+  <p id="status" role="status"></p>
+  <button type="button" id="install" class="primary" hidden>지금 업데이트</button>
+  <button type="button" id="restart" class="primary" hidden>다시 시작</button>
+  <button type="button" id="connect">설치 폴더 연결</button>
+  <p class="hint" id="folderHint">처음 한 번만 확장을 설치할 때 고른 폴더(manifest.json이 보이는 폴더)를 연결하세요. 브라우저가 수정 권한을 물으면 허용하고, ‘방문할 때마다 허용’이 보이면 그것을 고르세요. 그러면 다음부터 새 버전을 자동으로 받습니다.</p>
+  <p class="hint">공식 GitHub 릴리스의 ZIP만 받아 파일 지문(SHA-256)을 확인한 뒤 연결한 폴더의 파일을 바꿉니다. 실패하면 이전 파일로 되돌립니다. 확장 관리 화면의 개발자 모드를 켜 두세요. 꺼져 있으면 다시 시작한 뒤 확장이 꺼집니다.</p>
+  <script src="update_service.js"></script>
+  <script src="auto_update.js"></script>
+  <script src="update_page.js"></script>
+</body>
+</html>
