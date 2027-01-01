@@ -338,7 +338,7 @@
     }, true);
   }
 
-  function routeCatalog(routes, workplace, { range, direction: onlyDirection, initialDirection, workType = "ALL" } = {}) {
+  function routeCatalog(routes, workplace, { range, direction: onlyDirection, initialDirection, workType = "ALL", favorite } = {}) {
     const members = workplaceMembers(workplace);
     const site = members.length > 1 ? workplaceLabel(workplace) : workplace;
     const trips = routes.filter((trip) => members.includes(trip.workplace) && (!onlyDirection || trip.direction === onlyDirection)
@@ -392,6 +392,7 @@
         const end = trip.uvis_card?.end_time;
         item.append(node("summary", `${trip.departure}${end && trip.same_departure_variant ? " → " + end : ""} · ${trip.direction} · ${members.length > 1 ? workplaceLabel(trip.workplace) + " · " : ""}${trip.name}`),
           node("p", `UVIS 출발 ${trip.departure}${end ? ` · 종료 ${end}` : ""}`));
+        if (favorite) item.append(favorite(trip));
         if (trip.campus_segment) item.append(node("p", "공동 운행편 · 천안사업장 이용 구간만 표시합니다."));
         if (trip.stops.length) {
           const stops = node("ol");

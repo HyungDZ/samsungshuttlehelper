@@ -49,6 +49,7 @@
         "feedback.js",
         "updates.js",
         "mobile_model.js",
+        "favorites.js",
         "voice_query.js",
         "voice_panel.js",
         "mobile.js",
