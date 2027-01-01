@@ -17,12 +17,16 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   async function remember(values) {
     try { await storage?.local?.set?.(values); } catch (_) { /* Session-only settings. */ }
   }
+  const Favorites = globalThis.ShuttleFavorites;
+  const favorites = Favorites?.createStore(standalone ? Favorites.webArea() : storage?.local);
+  const favoritesLoaded = favorites?.load();
   let saved = {};
   try {
     saved = await bounded(storage?.local?.get?.([
       "shuttleWorkplace", "shuttleTripSelection", "customShuttleMaster",
     ]), 1200) || {};
   } catch (_) { /* Storage is optional for viewing the bundled timetable. */ }
+  await favoritesLoaded;
   let schedule, trips = [], workplaces = [];
   let day = model.initialDay();
   let dayView;
@@ -350,6 +354,10 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
           body.append(element("p", `정류장표 · ${last.name} 도착 예정 ${last.eta}${diff ? " · 노선표와 " + diff + "분 차이. UVIS에서 확인하세요." : ""}`, "hint"));
         }
       }
+      if (favorites) body.append(Favorites.stars(favorites, [
+        { item: Favorites.stopItem(stop), label: "정류장" },
+        { item: Favorites.routeItem(trip, entry.stop), label: "노선" },
+      ]));
       body.append(model.uvisVerification(entry, dayView.service_day || schedule.service_day, standalone));
       if (ordered.length > 1) {
         const label = element("label", "출발시간 선택", "trip-picker");
@@ -460,6 +468,52 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     return voice;
   }
 
+  function switchTimetable(nextWorkplace, nextDirection) {
+    workType = "ALL";
+    timeRange = null;
+    query = "";
+    if (nextWorkplace && nextWorkplace !== workplace) {
+      workplace = nextWorkplace;
+      updateDay();
+    } else {
+      stopLists.clear();
+      resetSelection();
+    }
+    direction = nextDirection || direction;
+  }
+
+  let favoriteList;
+  function favoriteSection() {
+    favoriteList ??= Favorites.mount({
+      store: favorites,
+      open: isMap || standalone, // The property view keeps its commute summary in sight.
+      lookup: () => Favorites.createLookup(schedule, day, workplaces),
+      onOpen: (found) => {
+        switchTimetable(found.workplace, found.direction);
+        const station = getStops(direction).find(({ id }) => id === found.station.id);
+        if (!station) { render(); return; }
+        if (found.entry) recentTrip = model.preference(station, found.entry);
+        choose(station, null, direction, true);
+      },
+      onPlace: ({ name, point, workplace: site, direction: way }) => {
+        switchTimetable(site, way);
+        origin = { ...point, title: name };
+        allNearby = true;
+        model.centerMap(camera, point);
+        render();
+        focusBody(".body-title, .shortcut button, .workplace");
+        const body = panel.querySelector(".body"), results = body.querySelector(".shortcuts, .tabs");
+        if (results) body.scrollTop += results.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      },
+    });
+    favoriteList.update();
+    return favoriteList.box;
+  }
+  favorites?.subscribe(() => {
+    favoriteList?.update();
+    Favorites.syncStars(panel);
+  });
+
   let news;
   function render() {
     const header = element("header");
@@ -533,6 +587,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       });
       conditions.append(service);
       if (dayView.infoOnly) {
+        if (favorites) body.prepend(favoriteSection());
         panel.replaceChildren(grip, header, body);
         if (!standalone) { mapStatus.hidden = cameraRecovery.hidden = true; }
         paintPins();
@@ -569,6 +624,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     basis.append(element("span", `조회 기준 · ${origin?.title || "위치 미확인"}`));
     if (!standalone) basis.append(refreshOrigin, selectOrigin);
     if (!dayView.timetableOnly) conditions.append(basis);
+    if (favorites && !stop && !dayView.timetableOnly) conditions.append(Favorites.placeSaver(favorites, () => {
+      const point = origin || mapOrigin();
+      return point && { lat: point.lat, lng: point.lng, name: Favorites.nearbyName(point,
+        ["출근", "퇴근"].flatMap((dir) => model.stopsFor(trips, workplace, dir)), point.title) };
+    }));
     if (isMap && !standalone && !dayView.timetableOnly) conditions.append(element("p", "", "pin-count hint"));
     const sets = {};
     pinTargets = [];
@@ -591,6 +651,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       if (!stop) {
         catalog = model.routeCatalog(trips, workplace, {
           range: timeRange, direction: timeRange ? direction : "", initialDirection: direction, workType,
+          favorite: favorites && ((trip) => Favorites.stars(favorites, [{ item: Favorites.routeItem(trip), label: "노선" }])),
         });
 
       }
@@ -686,6 +747,11 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         }
       }
       if (catalog) body.append(catalog);
+    }
+    if (favorites && !stop && !collision) {
+      const shortcuts = body.querySelector(".shortcuts");
+      if (shortcuts) tab.after(favoriteSection());
+      else body.prepend(favoriteSection());
     }
     panel.replaceChildren(grip, header, body);
     if (!standalone) syncCameraControls();
@@ -903,6 +969,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   window.addEventListener("popstate", () => { if (!panel.hidden) close(); });
   const onStorageChange = (changes, area) => {
     if (area !== "local") return;
+    if (favorites && changes[Favorites.KEY]) favorites.accept(changes[Favorites.KEY].newValue);
     if (changes.shuttleTripSelection) recentTrip = changes.shuttleTripSelection.newValue;
     const changed = model.searchWorkplace(changes.shuttleWorkplace?.newValue, workplaces);
     if (changes.shuttleWorkplace) chosenWorkplace = changed;

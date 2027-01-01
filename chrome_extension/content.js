@@ -69,6 +69,9 @@
   let pinStage = null;
   let listReturn = null;
   let mapLookupOrigin = null;
+  const Favorites = window.ShuttleFavorites;
+  const favorites = Favorites?.createStore(chrome.storage.local);
+  let favoriteList = null;
 
   function drawMap(camera) {
     if (!camera || !pinStage) return;
@@ -253,7 +256,10 @@
     if (href !== lastUrlHref) {
       lastUrlHref = href;
       const urlCoords = window.ShuttleEngine.parseCoordsFromNaverUrl(href);
-      if (urlCoords) {
+      // Moving the map to a favorite place changes the address but not the chosen place.
+      const stillThere = manualOrigin?.favorite && urlCoords
+        && engine.haversineM(urlCoords.lat, urlCoords.lng, manualOrigin.lat, manualOrigin.lng) <= 300;
+      if (urlCoords && !stillThere) {
         manualOrigin = null;
         return { ...urlCoords, title: extractLocationTitle(), badge: "지도 자동연동", fromUrl: true };
       }
@@ -683,6 +689,7 @@
         </div>
       </div>
       <div class="ssh-body" id="shuttle-panel-body">
+        <div class="ssh-favorites"></div>
         <details class="ssh-context" open>
         <summary>조회 조건</summary>
         <select class="ssh-workplace" aria-label="내 사업장"></select>
@@ -694,6 +701,7 @@
         </div>
         <div class="ssh-map-status" role="status" hidden>지도 위치를 확인할 수 없어요.</div>
         <button type="button" class="ssh-refresh-origin">이 지도 중심으로 다시 조회</button>
+        <div class="ssh-favorite-place"></div>
         <div class="ssh-quick-areas"></div>
         <div class="ssh-gps-status" role="status"></div>
         <div class="ssh-filters">
@@ -739,7 +747,7 @@
     const areasWrap = panel.querySelector(".ssh-quick-areas");
     const dayNotice = panel.querySelector(".ssh-day-notice");
     const news = globalThis.ShuttleUpdates?.mount();
-    if (news) panel.querySelector(".ssh-context").before(news);
+    if (news) panel.querySelector(".ssh-context").after(news);
     function renderWorkplaceContext() {
       news?.updateSite(companyOf({ workplace }) ? model.workplaceMembers(workplace) : workplace);
       const areas = quickAreasFor(workplace);
@@ -756,7 +764,7 @@
       for (const node of panel.querySelectorAll(".ssh-time-filter,.ssh-filters,.ssh-stop-search")) {
         node.style.display = dayView.infoOnly ? "none" : "";
       }
-      for (const node of panel.querySelectorAll(".ssh-location-row,.ssh-refresh-origin,.ssh-quick-areas,.ssh-map-status,.ssh-gps-status,.ssh-gps,.ssh-pin-toggle,.ssh-pair-chip")) {
+      for (const node of panel.querySelectorAll(".ssh-location-row,.ssh-refresh-origin,.ssh-favorite-place,.ssh-quick-areas,.ssh-map-status,.ssh-gps-status,.ssh-gps,.ssh-pin-toggle,.ssh-pair-chip")) {
         node.style.display = dayView.infoOnly || dayView.timetableOnly ? "none" : "";
       }
     }
@@ -767,6 +775,61 @@
       selectStation(null);
       refreshView();
     });
+    if (favorites) {
+      const workplaces = [...workplacePicker.options].map(({ value }) => value);
+      const switchTimetable = (nextWorkplace) => {
+        timeRange = null;
+        filterDirection = "";
+        pairOnly = false;
+        currentWorkType = "ALL";
+        renderTimeControls();
+        for (const filter of panel.querySelectorAll(".ssh-filters button")) {
+          const on = filter.dataset.wt === "ALL";
+          filter.classList.toggle("active", on);
+          filter.setAttribute("aria-pressed", String(on));
+        }
+        if (!nextWorkplace || nextWorkplace === workplace) return;
+        setWorkplace(nextWorkplace);
+        workplacePicker.value = nextWorkplace;
+        renderWorkplaceContext();
+      };
+      favoriteList = Favorites.mount({
+        store: favorites,
+        open: true,
+        lookup: () => Favorites.createLookup(baseSchedule, day, workplaces),
+        onOpen: (found) => {
+          switchTimetable(found.workplace);
+          selectStation(null);
+          const station = timetableStops.get(found.station.id);
+          selectStation(found.station.id, found.entry && station?.trips
+            .find((entry) => model.entryKey(entry) === model.entryKey(found.entry)));
+          model.centerMap(liveCamera, station?.point);
+          refreshView();
+          panel.querySelector(".ssh-selected-title")?.focus({ preventScroll: true });
+        },
+        onPlace: ({ name, point, workplace: site }) => {
+          switchTimetable(site);
+          manualOrigin = { ...point, label: name, badge: "즐겨찾기", favorite: true };
+          lastUrlHref = location.href;
+          lastCoordKey = "";
+          resetList(panel, true);
+          model.centerMap(liveCamera, point);
+          const body = panel.querySelector(".ssh-body");
+          body.scrollTop += panel.querySelector(".ssh-sections").getBoundingClientRect().top - body.getBoundingClientRect().top;
+        },
+      });
+      panel.querySelector(".ssh-favorites").append(favoriteList.box);
+      panel.querySelector(".ssh-favorite-place").append(Favorites.placeSaver(favorites, () => {
+        const point = detectCurrentOrigin();
+        return point && { lat: point.lat, lng: point.lng,
+          name: Favorites.nearbyName(point, [...timetableStops.values()], point.title) };
+      }));
+      favorites.subscribe(() => { favoriteList.update(); Favorites.syncStars(panel); });
+      chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area === "local" && changes[Favorites.KEY]) favorites.accept(changes[Favorites.KEY].newValue);
+      });
+      favorites.load();
+    }
     const search = panel.querySelector(".ssh-stop-search");
     search.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -1069,12 +1132,12 @@
     const body = panel.querySelector(".ssh-body");
     const context = panel.querySelector(".ssh-context");
     const hasSelection = Boolean(selectedEntry);
-    if (panel.classList.toggle("ssh-showing-detail", hasSelection) && body.firstElementChild === context) {
+    if (panel.classList.toggle("ssh-showing-detail", hasSelection) && context.nextElementSibling) {
       body.append(context);
       context.open = false;
       body.scrollTop = 0;
-    } else if (!hasSelection && body.firstElementChild !== context) {
-      body.prepend(context);
+    } else if (!hasSelection && !context.nextElementSibling) {
+      body.querySelector(".ssh-favorites").after(context);
       context.open = true;
     }
     updateCollapse(panel);
@@ -1083,11 +1146,14 @@
     if (catalogHost.dataset.filterKey !== catalogKey) {
       const catalog = model.routeCatalog(schedule.routes, workplace, {
         range: timeRange, direction: filterDirection, workType: currentWorkType,
+        favorite: favorites && ((trip) => Favorites.stars(favorites, [{ item: Favorites.routeItem(trip), label: "노선" }])),
       });
       catalogHost.replaceChildren(...(catalog ? [catalog] : []));
       catalogHost.dataset.filterKey = catalogKey;
+      favoriteList?.update();
     }
     catalogHost.hidden = hasSelection || !catalogHost.firstElementChild;
+    panel.querySelector(".ssh-favorites").hidden = hasSelection;
 
     if (dayView.infoOnly) {
       risksEl.replaceChildren();
@@ -1126,6 +1192,10 @@
         locEl.textContent = origin?.title || "통근버스 시간표";
         context.firstElementChild.textContent = `${companyOf(selectedEntry.trip) || workplace} · ${pickedSt.direction} · ${engine.formatWorkType(selectedEntry.trip.work_type)}`;
         secEl.innerHTML = renderSelectedStation(pickedSt);
+        if (favorites) secEl.querySelector(".ssh-station-detail").append(Favorites.stars(favorites, [
+          { item: Favorites.stopItem(pickedSt), label: "정류장" },
+          { item: Favorites.routeItem(selectedEntry.trip, selectedEntry.stop), label: "노선" },
+        ]));
         secEl.querySelector(".ssh-station-detail").append(model.uvisVerification(selectedEntry, schedule.service_day));
       }
       return;

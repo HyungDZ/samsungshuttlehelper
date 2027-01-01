@@ -88,3 +88,6 @@
 !/tests/voice_page/sample.js
 !/tests/voice_page/README.md
 !/tests/voice_colloquial.js
+!/tests/test_favorites.py
+!/tests/favorites.js
+!/tests/favorites_browser.js
