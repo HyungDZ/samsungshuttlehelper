@@ -66,7 +66,10 @@
     "해", "해줘", "해요", "돼", "돼요", "되나", "되나요", "되는데", "어때", "어때요", "좋겠어", "좋겠어요", "싶어", "싶은데",
     "탈게", "탈게요", "탈래", "탈라고", "탈거야", "탈건데", "타야", "바꿔", "바꿔줘", "바꿔주세요", "바꿀래", "바꿀게",
     "오전", "오후", "아침", "새벽", "낮", "저녁", "밤", "오전에", "오후에", "아침에", "새벽에", "낮에", "저녁에", "밤에",
-    "다음", "이번", "주", "주말", "주말에", "집", "집에서", "셔츠", "기응", "나", "사이", "아니다", "한", "취소", "알려", "있었나", "전화해",
+    // The same words as recognizers tend to spell them.
+    "서틀", "셔를", "셔플", "샤틀", "셔터", "셔틀뻐스", "서틀버스", "셔틀버쓰", "셔플버스", "통근뻐스", "통근버쓰", "뻐스", "버쓰", "보스", "노성", "시간포",
+    "찾아죠", "차자줘", "차자", "찾아조", "찾아줄래", "찾아봐", "찾아봐줘", "찾아바", "알려죠", "알려조", "알려줄래", "보여죠", "보여조", "보여줄래", "검색해죠", "검색해조",
+    "다음", "이번", "주", "주말", "주말에", "집", "집에서", "셔츠", "나", "사이", "아니다", "한", "취소", "알려", "있었나", "전화해",
   ]);
 
   const NON_STOP_RESPONSES = new Set([
@@ -120,6 +123,79 @@
   const NEGATED_REGEX = new RegExp(
     `${HEAD}(?<value>${NEGATABLE})(?:\\s*(?:하는|가는|타는|오는))?(?:\\s*(?:거|것|차|버스|셔틀|편|쪽))?`
     + `(?:에서는|에서|에는|으로는|으로|은|는|이|가|에|로)?\\s*${NEGATOR}${EDGE}`, "gi");
+  // Speech recognizers often return these for the few words every search needs.
+  // They are replaced without asking, so only whole words count, and words with a likely meaning of
+  // their own here (최근, 매일, 통근, 시흥, 정자역) must stay out. Words that are ordinary elsewhere need a neighbour.
+  const WORD_END = "(?=$|[\\s.,?!~·\\-]|(?:에서는|에서|으로는|으로|이요|이에요|이야|이고|인데요?|행|에|요|은|는)(?![가-힣]))";
+  const WAY_END = `(?:${WORD_END}|(?=하|할|해|합|버스|셔틀|차(?![가-힣])|길(?![가-힣])))`;
+  const ABOUT_SOUND = "즘|쯥|쭘|쯔음|쯈|틈|증|짬"; // 쯤
+  const HOUR_AHEAD = `(?=에?\\s*(?:\\d{1,2}|${KOREAN_HOUR_PATTERN}|[일이삼사오육칠팔구십]{1,2}|내|새|쎄|뚜|투)\\s*[시씨쉬:])`;
+  const MERIDIEM = "오전|오후|아침|새벽|저녁|낮|밤";
+  // Only after a real time, so 곡반정동 or 수원시 stay as they are.
+  const SAID_HOUR = `(?:(?<!\\d)\\d{1,2}|(?<![가-힣])(?:${KOREAN_HOUR_PATTERN}))\\s*시`;
+  const SAID_TIME = `(${SAID_HOUR}(?:\\s*(?:반|(?:\\d{1,2}|[일이삼사오육칠팔구십]{1,3})\\s*분))?)`;
+  const EXIT_SOUND = "(?:출구|출고|출국|출꾸|출규|출두|출부|출그|축구|줄구|충구|춤구|술구|철구|출구역)";
+  const NUMBER_SOUND = { 일: 1, 이: 2, 삼: 3, 상: 3, 산: 3, 사: 4, 오: 5, 육: 6, 유: 6, 융: 6, 칠: 7, 친: 7, 팔: 8, 발: 8, 파: 8, 구: 9, 십: 10 };
+  const word = (sounds, target, end = WORD_END) => [new RegExp(`${HEAD}(?:${sounds})${end}`, "g"), target];
+  const hour = (sounds, target) => [new RegExp(`(?<![가-힣])(?:${sounds})(?=\\s*[시씨쉬](?:$|[^가-힣]|쯤|${ABOUT_SOUND}|반|에|이|까|부|정|전|후|요))`, "g"), target];
+  const MISHEARD = [
+    // endings
+    [/(?<=[가-힣])(?:에써|애서|애써|에섯)(?=$|[\s.,?!~])/g, "에서"],
+    [/(?<![가-힣])(?:처나|천아|처아|전아)네서(?=$|[\s.,?!~])/g, "천안에서"],
+    // workplaces
+    word("천한|전안|처난|천난|첨안|청안|찬안|천완|처안|천암|천앙|천얀|천환|천만|전한|청한|춘안|존안|선안|천안안", "천안", `(?:${WORD_END}|(?=출|퇴|퇘))`),
+    word("기응|기흉|기훙|기홍|기형|기능|긴흥|키흥|지흥|기흔|기흠|기흑|기횽|기흡|기읍|기웅|기엉|기훔|귀흥|긔흥|김흥|끼흥|키응|지응|깅흥|기흥흥", "기흥", `(?:${WORD_END}|(?=출|퇴|퇘))`),
+    word("온냥|오냥|온앙|옹양|온얀|온녕|온양양", "온양"),
+    [new RegExp(`${HEAD}(?:삼송|삼선|삼정|상성|삼상|쌈성|삼승|삼생)\\s?(?=전자|sdi|에스|디스플레이)`, "gi"), "삼성"],
+    [new RegExp(`${HEAD}(?:삼성\\s?(?:전차|전저|젼자|천자|존자|점자|전자자)|삼성정자)${WORD_END}`, "g"), "삼성전자"],
+    [/(?<![a-z가-힣])(?:s\s*[.]?\s*d\s*[.]?\s*i|sti|sbi|sd\s*아이|s\s*디\s*아이)(?![a-z])/gi, "에스디아이"],
+    [/(?<![가-힣])(?:삼성\s*)?(?:애스|엑스|에쓰|에수|에스|에즈)\s*(?:디|티|지|비|띠|뒤)\s*(?:아이|아히|아위|하이|이이)/g, (all) => (all.startsWith("삼성") ? "삼성 " : "") + "에스디아이"],
+    // directions
+    [new RegExp(`(?:${HEAD}|(?<=천안|기흥|온양|전자|에스디아이|에서))(?:출군|출금|출긴|출건|출끈|출큰|출급|출곤|출균|출글|출간|추근|충근|축근|춘근|줄근|철근|철군|술근|총근|츌근)${WAY_END}`, "g"), "출근"],
+    [new RegExp(`(?:${HEAD}|(?<=천안|기흥|온양|전자|에스디아이|에서))(?:퇴군|퇴권|퇴금|퇴긴|퇴건|퇴끈|퇴큰|퇴급|퇴곤|퇴균|퇴글|퇴극|퇴간|태근|테근|태군|테군|되근|튀근|티근|대근|뒤근|퇘근|투근|회근)${WAY_END}`, "g"), "퇴근"],
+    // days
+    word("네일|래일|레일|냬일|내일일", "내일"),
+    [new RegExp(`${HEAD}내 일(?=\\s*(?:${MERIDIEM}|\\d|출근|퇴근))`, "g"), "내일"],
+    word("모례|모뢰|머레|모레레", "모레"),
+    word("오눌|오널|오늘늘|오늘를", "오늘"),
+    [/(?<![가-힣])(?:다움|다은|다믐|따음)\s*(?=주|달)/g, "다음 "],
+    [/(?<=이번|다음)\s*(?:쥬|쭈)(?=\s|[월화수목금토일])/g, " 주"],
+    [/(?<![가-힣])(?:워료|원요|월료|월용|월여|월효|워요)일/g, "월요일"],
+    [/(?<![가-힣])(?:하요|화료|와요|화용|화여|화효)일/g, "화요일"],
+    [/(?<![가-힣])(?:쑤요|스요|소요|수료|수용|수여|수효)일/g, "수요일"],
+    [/(?<![가-힣])(?:모교|목교|몽요|목용|목욕|목여|목효|모요)일/g, "목요일"],
+    [/(?<![가-힣])(?:그묘|금뇨|근요|그뇨|금용|금여|금효|금료|긍요)일/g, "금요일"],
+    [/(?<![가-힣])(?:도요|토용|토료|토여|토효|또요)일/g, "토요일"],
+    [/(?<![가-힣])(?:이료|일료|이려|일용|일여|일효)일/g, "일요일"],
+    // times
+    // Hours first: a misheard 아침 is recognised by the hour after it.
+    hour("열\\s?(?:란|안|항)|여란|여한", "열한"),
+    hour("열\\s?(?:뚜|도|투)|여두|여뚜", "열두"),
+    hour("다섣|다섰|다썻|다써|다서|타섯|다섭|따섯", "다섯"),
+    hour("여섣|여섰|여서|여썻|여써|녀섯|여석|여섭", "여섯"),
+    hour("일굽|일꼽|일겁|일콥|일곡|일곤|일고|일곱곱|이곱", "일곱"),
+    hour("여덥|여들|여덞|여덟덟|여더|여덕|여덤|려덟", "여덟"),
+    hour("아홈|아옵|아웁|아호|아홀|아혹|아홉홉|하홉", "아홉"),
+    [new RegExp(`${HEAD}(?:오존|오젼|오천|오정|오전전|어전|우전)${HOUR_AHEAD}`, "g"), "오전"],
+    [new RegExp(`${HEAD}(?:오호|오우|오흐|어후|오유|오휴|우후|오후후)${HOUR_AHEAD}`, "g"), "오후"],
+    [new RegExp(`${HEAD}(?:아친|아츰|아짐|아팀|아칩|아참|앗침|아침침)${HOUR_AHEAD}`, "g"), "아침"],
+    [new RegExp(`${HEAD}(?:저넉|저녘|전역|저역|저냑|정녁|전녁|저녁녁)${HOUR_AHEAD}`, "g"), "저녁"],
+    [new RegExp(`${HEAD}(?:새벅|세벽|새벼|세벅|새백)${HOUR_AHEAD}`, "g"), "새벽"],
+    [new RegExp(`(${MERIDIEM})(에?\\s*)(내|새|쎄|뚜|투)(?=\\s*[시씨쉬](?:$|[^가-힣]|쯤|${ABOUT_SOUND}|반|에))`, "g"),
+      (_, half, gap, sound) => half + gap + ({ 내: "네", 새: "세", 쎄: "세", 뚜: "두", 투: "두" })[sound]],
+    // "오전 칠시": the other way of counting is only used for hours by mistake.
+    [new RegExp(`(${MERIDIEM})(에?\\s*)(십이|십일|십|구|팔|칠|육|오|사|삼|이)\\s*[시씨쉬](?=$|[^가-힣]|쯤|${ABOUT_SOUND}|반|에)`, "g"),
+      (_, half, gap, number) => `${half}${gap}${parseSinoMinute(number)}시`],
+    [new RegExp(`((?<!\\d)\\d{1,2}|(?<![가-힣])(?:${KOREAN_HOUR_PATTERN}))\\s*(?:씨|쉬|씩)(?=$|[\\s.,?!~]|쯤|${ABOUT_SOUND}|반|에|이후|이전)`, "g"), "$1시"],
+    [new RegExp(`(${SAID_HOUR})\\s*(?:방|빵|반반)(?=$|[\\s.,?!~]|쯤|${ABOUT_SOUND}|에|이요|요)`, "g"), "$1 반"],
+    [new RegExp(`(${SAID_HOUR}\\s*(?:\\d{1,2}|[이삼사오]?십[일이삼사오육칠팔구]?|오))\\s*(?:뿐|붐|푼)(?=$|[\\s.,?!~]|쯤|${ABOUT_SOUND}|에|이요|요)`, "g"), "$1분"],
+    [new RegExp(`${SAID_TIME}\\s*(?:${ABOUT_SOUND})(?=$|[\\s.,?!~]|에|이요|요)`, "g"), "$1쯤"],
+    [new RegExp(`${SAID_TIME}\\s*(?:정두|전도|점도)(?=$|[\\s.,?!~]|에|요)`, "g"), "$1 정도"],
+    // exits: "일본 출구" is 1번 출구
+    [new RegExp(`(?<![가-힣])(십?)([일이삼상산사오육유융칠친팔발파구십])\\s*(?:번|본|범|벌|버|변|뻔)\\s*${EXIT_SOUND}(?=$|[\\s.,?!~]|에서|앞|쪽|요|이요)`, "g"),
+      (_, ten, digit) => `${(ten ? 10 : 0) + NUMBER_SOUND[digit]}번 출구`],
+    [new RegExp(`(\\d{1,2})\\s*(?:번|본|범|벌|버|변|뻔)\\s*${EXIT_SOUND}(?=$|[\\s.,?!~]|에서|앞|쪽|요|이요)`, "g"), "$1번 출구"],
+  ];
   const SPEECH_REWRITES = [
     [/(?<![가-힣])낼(?=$|[\s.,?!~]|은|부터|\d|아침|오전|오후|저녁|새벽|밤)/g, "내일"],
     [/(?<![가-힣])(내일\s*)?모래(?=$|[\s.,?!~]|는|부터)/g, "$1모레"],
@@ -377,6 +453,7 @@
   // Turns everyday speech into the wording the parsers below read. Rejected values ("기흥 말고") are cut out.
   function normalizeSpeech(text, now, { date = true, time = true } = {}) {
     let out = text;
+    for (const [pattern, replacement] of MISHEARD) out = out.replace(pattern, replacement);
     const sinoDate = (word) => (/^\d+$/.test(word) ? Number(word) : parseSinoMinute(word));
     out = out.replace(/(?<![가-힣\d])(일|이|삼|사|오|유|칠|팔|구|시|십일|십이)월\s*(?=\d|[일이삼사오육칠팔구십]+\s*일)/g,
       (_, word) => `${word === "유" ? 6 : word === "시" ? 10 : sinoDate(word)}월 `);
@@ -1392,7 +1469,9 @@
   }
 
   function extractStop(cleaned, spans) {
-    const remainder = buildRemainder(cleaned, spans).replace(/첫\s*차|막\s*차|도착(?:[하해]\S*)?(?=$|\s)/g, " ").replace(/\s+/g, " ").trim();
+    const remainder = buildRemainder(cleaned, spans).replace(/첫\s*차|막\s*차|도착(?:[하해]\S*)?(?=$|\s)/g, " ").replace(/\s+/g, " ").trim()
+      // Recognizers may split the name: "망포 역에서".
+      .replace(/(?<![가-힣])([가-힣]{2,})\s+역(?=$|\s|에서|으로|에|이요|요)/g, (all, name) => (FILLER_TOKENS.has(name) ? all : `${name}역`));
     if (!remainder) return null;
 
     const rawTokens = remainder.split(" ").map(stripTokenEdges).filter(Boolean);
@@ -1833,29 +1912,47 @@
     return [...groups.values()].map((names) => [...names]);
   }
 
-  // Distance in letters (자모), so 망보역 is one step from 망포역.
-  function soundDistance(a, b) {
-    const x = [...a.normalize("NFD")];
-    const y = [...b.normalize("NFD")];
-    let row = y.map((_, i) => i + 1);
+  // Letters (자모) that recognizers confuse count as half a mistake.
+  const SOUND_ALIKE = ["ᄀᄁᄏ", "ᄃᄄᄐ", "ᄇᄈᄑ", "ᄉᄊ", "ᄌᄍᄎ", "ᄂᄅᄋ", "ᄋᄒ", "ᅢᅦᅤᅨ", "ᅬᅫᅰ", "ᅡᅣ", "ᅥᅧ", "ᅩᅭ", "ᅮᅲ", "ᅥᅩ", "ᅳᅮ", "ᆫᆼᆷ", "ᆨᆩᆿ"];
+  const soundCost = (a, b) => a === b ? 0 : SOUND_ALIKE.some((group) => group.includes(a) && group.includes(b)) ? 0.5 : 1;
+
+  // How far the spoken word is from the closest part of a stop name, so 망보역 is near 망포역(천안).
+  function soundDistance(spoken, name) {
+    const x = [...spoken.normalize("NFD")];
+    const y = [];
+    const starts = new Set();
+    for (const syllable of name) {
+      starts.add(y.length);
+      y.push(...syllable.normalize("NFD"));
+    }
+    let row = Array.from({ length: y.length + 1 }, (_, j) => (starts.has(j) ? 0 : Infinity));
     x.forEach((ch, i) => {
-      let left = i + 1;
-      let corner = i;
-      row = row.map((up, j) => {
-        left = Math.min(up + 1, left + 1, corner + (ch === y[j] ? 0 : 1));
-        corner = up;
-        return left;
+      const next = [i + 1];
+      y.forEach((other, j) => {
+        next.push(Math.min(row[j + 1] + 1, next[j] + 1, row[j] + soundCost(ch, other)));
       });
+      row = next;
     });
-    return row[row.length - 1];
+    return Math.min(...row);
   }
 
   function similarStations(stations, stop, exit, stopKey) {
-    const wanted = normalizeKey(stop);
-    if (wanted.length < 3) return [];
-    const near = stations.filter(({ name }) => soundDistance(wanted, normalizeKey(name).replace(/\d+번.*$/, "")) <= 2);
-    const sameExit = exit ? near.filter(({ name }) => extractExitNumbers(name).has(exit)) : [];
-    return groupStationNames(sameExit.length ? sameExit : near, stopKey).slice(0, 8);
+    const plain = (value) => normalizeKey(value).replace(/[^0-9a-z가-힣]/g, "");
+    const near = (spoken) => {
+      const wanted = plain(spoken);
+      if (wanted.length < 2) return [];
+      const limit = wanted.length === 2 ? 0.5 : Math.min(3, wanted.normalize("NFD").length / 4);
+      const scored = stations.map((station) => ({ station, name: plain(station.name) }))
+        .map((item) => ({ ...item, distance: soundDistance(wanted, item.name) }))
+        .filter(({ distance }) => distance <= limit)
+        .sort((a, b) => a.distance - b.distance || a.name.length - b.name.length);
+      return scored.filter(({ distance }) => distance <= scored[0].distance + 1).map(({ station }) => station);
+    };
+    let found = near(stop);
+    // One stray word must not hide the name next to it.
+    if (!found.length) found = String(stop).split(" ").filter((word) => word.length > 2 && word !== stop).flatMap(near);
+    const sameExit = exit ? found.filter(({ name }) => extractExitNumbers(name).has(exit)) : [];
+    return groupStationNames(sameExit.length ? sameExit : found, stopKey).slice(0, 8);
   }
 
   function computeSearchWindow(query) {

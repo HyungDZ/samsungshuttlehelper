@@ -57,6 +57,20 @@ const understood = [
   [`${noExit} > 8번 출구 말고 1번 출구`, morning],
   ["내일 아침 7시쯤 망포역 1번 출구 기흥 출근 안 해", "12-30 | 06:30~07:30 | 망포역 1 | ? | 기흥"],
   ["다음 주 월요일 말고 화요일 아침 7시쯤 망포역 1번 출구 기흥 출근", on("01-05")],
+  // words the recognizer got wrong
+  ["네일 아침 일곱씨쯤 망포역 1번 출구 기흥 출군", morning],
+  ["내일 아침 일굽 시즘 망포역 1번 축구에서 기흉 충근", morning],
+  ["내일 아침 일곱 시쯤 망포 역에서 기흥 출근", "12-30 | 06:30~07:30 | 망포역 | 출근 | 기흥"],
+  ["내일 오후 내시 망포역 1번 출구 기흥 퇴권", "12-30 | 15:50~16:10 | 망포역 1 | 퇴근 | 기흥"],
+  ["레일 아친 일꼽 쉬쯔음 망포역 일본 출구에써 SD아이 기웅 출큰 셔플 찾아죠", morning],
+  ["내일 오전 칠시 방 망포역 팔번출고 천한출군", "12-30 | 07:20~07:40 | 망포역 8 | 출근 | 천안 통합"],
+  ["모교일 저넉 여섣 시 삼십 뿐 망포역 삼송전자 천암 태근", "12-31 | 18:20~18:40 | 망포역 | 퇴근 | 삼성전자 천안"],
+  // words that only look like a mistake
+  ["내일 아침 7시 곡반정동 기흥 출근", "12-30 | 06:50~07:10 | 곡반정동 | 출근 | 기흥"],
+  ["내일 아침 7시 정자역 삼성전자 천안 출근", "12-30 | 06:50~07:10 | 정자역 | 출근 | 삼성전자 천안"],
+  ["내일 아침 7시 시흥시청 기흥 출근", "12-30 | 06:50~07:10 | 시흥시청 | 출근 | 기흥"],
+  ["내일 아침 7시 축구장 기흥 출근", "12-30 | 06:50~07:10 | 축구장 | 출근 | 기흥"],
+  ["내일 아침 7시 천한아파트 출근 기흥", "12-30 | 06:50~07:10 | 천한아파트 | 출근 | 기흥"],
   // times
   ...["반으로 해 줘", "반인데", "반이야", "반요", "반이면 좋겠어"].map((end) => [`${noTime} > 아침 일곱 시 ${end}`, at("07:20~07:40")]),
   ["내일아침일곱시반망포역일번출구기흥출근", at("07:20~07:40")],
@@ -129,10 +143,25 @@ check("a misheard stop is suggested, never chosen", () => {
   assert.ok(yes.candidates.length && yes.candidates.every((c) => c.stop.name === "망포역 1번 출구"));
   assert.deepEqual(talk("내일 아침 일곱 시쯤 수원역 기흥 출근").labels, []);
 });
+check("a misheard name is matched to part of a longer stop name", () => {
+  const stops = ["망포역(천안)", "오렌지팩토리(망포역)", "두정역 건너편 버스정류장", "수원시청"];
+  const timetable = { routes: [{ route_id: "r", route_name: "가상", workplace: "기흥", direction: "출근", departure: "07:00", arrival: "08:00",
+    work_type: "일반_장거리", stops: stops.map((name, i) => ({ order: i + 1, name, eta: "07:00" })) }] };
+  const made = model.scheduleFor(timetable);
+  const now = new Date(base);
+  const offered = (heard) => {
+    const result = engine.resolve(made, engine.parse(`내일 아침 7시 ${heard} 기흥 출근`, { now }), { model, workplaces, now });
+    assert.deepEqual([result.status, result.candidates.length], ["question", 0], heard);
+    return result.questions[0].options.map((o) => o.label);
+  };
+  for (const heard of ["망보역", "망포력", "만포역", "저기요 망보역"]) assert.equal(offered(heard)[0], "망포역(천안)", heard);
+  assert.deepEqual(offered("투정역"), ["두정역 건너편 버스정류장"]);
+  for (const heard of ["부산역", "제주공항"]) assert.deepEqual(offered(heard), [], heard);
+});
 check("any exit shows all of them", () => {
   const names = new Set(talk(`${noExit} > 아무 데나`).result.candidates.map((c) => c.stop.name));
   assert.deepEqual([...names].sort(), ["망포역 1번 출구", "망포역 8번 출구"]);
 });
 
 if (failures.length) { console.error(failures.join("\n")); console.error(`${failures.length} failed`); process.exit(1); }
-console.log(`voice_colloquial: ${understood.length + 5} passed`);
+console.log(`voice_colloquial: ${understood.length + 6} passed`);
