@@ -6,7 +6,7 @@
 
 네이버 부동산과 네이버 지도에서 선택한 위치를 기준으로 가까운 사내 통근버스 정류장과 운행 정보를 확인하는 Chrome 확장 프로그램입니다. Python 도구는 UVIS BUS 화면에서 수집한 노선과 정류장 좌표를 병합합니다.
 
-[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.70 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.70/samsung_shuttle_helper_1.7.70.zip) · [1.7.70 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.70.pdf) · [1.7.70 패치노트](CHANGELOG.md#1770)
+[최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest) · [1.7.71 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.71/samsung_shuttle_helper_1.7.71.zip) · [1.7.71 사용 매뉴얼 PDF](docs/samsung-shuttle-helper-user-guide-1.7.71.pdf) · [1.7.71 패치노트](CHANGELOG.md#1771)
 
 [아이폰 실기기 시험 항목과 예상 시각](docs/HANDOFF.md) · Orion 실기기 검증 전입니다. 아이폰에서는 설치 ZIP을 풀지 마세요.
 
@@ -18,17 +18,19 @@
 
 [Android 도우미 2.8 소스](android_uvis/)는 검토용입니다. 창 전환 이벤트 기반 고속화를 반영했으며 S21 Ultra에서 설치 직후 경고 없이 출퇴근 이동(3.7~4.4초)을 확인했으나, 과거 Avast 경고 이력이 남아 있어 일반 APK 배포는 보류합니다. 자세한 안내는 매뉴얼 5쪽을 참고하세요.
 
-## 말로 셔틀 찾기 (개발 중, 미배포)
+## 말로 셔틀 찾기
 
 패널의 **말로 셔틀 찾기** 입력칸에서 키보드 마이크로 “내일 오전 7시쯤 망포역 1번 출구에서 출근”처럼 말합니다. 빠졌거나 모호한 항목만 다시 묻고, 후보마다 탑승 시각과 일치 근거를 표시합니다. 회차를 선택해도 상세 화면만 열리며, UVIS 이동은 기존 확인과 도우미의 60초 승인을 거칩니다.
 
 “천안”이라고만 하면 삼성SDI와 삼성전자를 함께 찾습니다. “삼성전자 천안”처럼 회사를 말하거나 결과가 나온 뒤 “전자요”라고 하면 그 회사만 찾습니다.
 
-문장 해석과 검색은 브라우저 안에서만 처리하고 저장하거나 전송하지 않습니다. 키보드 음성 입력은 키보드 앱 설정에 따라 서버를 사용할 수 있습니다. [셔틀 음성 입력 앱 소스](android_voice/)는 마이크 권한을 접근성 도우미와 분리한 별도 앱입니다. Android 12 이상에서 온디바이스 인식만 사용하고 UVIS를 조작하지 않으며, 실기기 검증 전입니다.
+음성 인식이 자주 틀리는 말은 묻지 않고 바로잡으므로 결과의 **이해한 내용**이 말한 것과 같은지 확인하세요. 정류장 이름은 비슷한 이름을 제안만 합니다. 실제 폰의 인식 정확도는 아직 확인하지 않았습니다.
+
+문장 해석과 검색은 브라우저 안에서만 처리하고 저장하거나 전송하지 않습니다. 키보드 음성 입력은 키보드 앱 설정에 따라 서버를 사용할 수 있습니다. [셔틀 음성 입력 앱 소스](android_voice/)는 마이크 권한을 접근성 도우미와 분리한 별도 앱입니다. Android 12 이상에서 온디바이스 인식만 사용하고 UVIS를 조작하지 않습니다. 실기기 검증 전이라 설치 파일은 배포하지 않으므로 키보드 마이크를 사용하세요.
 
 ## 공지와 새 버전 확인
 
-기존 사용자는 아래 절차에 따라 1.7.70을 직접 설치하세요. 1.7.66 이하에서 업데이트할 때는 GitHub 공개 정보 조회 권한이 추가됩니다. 이 권한은 최신 버전과 공지 확인에 사용합니다.
+기존 사용자는 아래 절차에 따라 1.7.71을 직접 설치하세요. 1.7.66 이하에서 업데이트할 때는 GitHub 공개 정보 조회 권한이 추가됩니다. 이 권한은 최신 버전과 공지 확인에 사용합니다.
 
 - 네이버 지도·부동산의 셔틀헬퍼 패널이나 확장 팝업에서 **공지 · 업데이트 · 카카오톡**을 엽니다. 카카오톡 공지방 참여는 선택 사항입니다.
 - 실행 시 최신 정식 버전을 확인하고 정상 결과는 6시간 동안 재사용합니다. **업데이트 확인**을 누르면 즉시 다시 조회합니다. 네트워크 오류가 나도 기존 시간표는 계속 사용할 수 있습니다.
@@ -37,7 +39,7 @@
 
 ## 설치 및 업데이트
 
-1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.70 설치 파일 이름은 `samsung_shuttle_helper_1.7.70.zip`입니다.
+1. GitHub [최신 릴리스](https://github.com/HyungDZ/samsungshuttlehelper/releases/latest)의 **Assets**에서 버전 번호가 붙은 설치 ZIP을 받아 압축을 풉니다. 1.7.71 설치 파일 이름은 `samsung_shuttle_helper_1.7.71.zip`입니다.
 2. PC에서 **Vivaldi**는 `vivaldi://extensions`, **Chrome**은 `chrome://extensions`를 엽니다. **Android Vivaldi**는 확장 프로그램 메뉴에서 **확장 프로그램 관리**를 엽니다.
 3. **개발자 모드**를 켜고 **압축해제된 확장 프로그램을 로드합니다**(**Load unpacked**)를 누릅니다. `manifest.json`이 바로 보이는 폴더를 선택합니다.
 4. 네이버 지도나 부동산 웹페이지를 열어 통근 정보를 확인합니다. 이미 설치한 버전이 목록에 함께 표시되면 이전 버전을 끄고, 열어 둔 네이버 탭을 새로고침합니다.
@@ -90,19 +92,19 @@ python -m src.cheonan_electronics output/sec_ui --cards --trim --previous output
 
 두 번째 명령은 평일 양방향 자료와 `points.json`, `regions.json`을 사용해 검토용 파일을 새로 만듭니다. 기존 마스터와 설치용 데이터는 바뀌지 않습니다.
 
-설치한 데이터에 **삼성전자 천안**이 있으면 해당 사업장과 운행일을 고른 뒤 정류장 또는 노선을 검색합니다. 정류장 좌표가 없는 시간표에서는 지도 핀과 거리 추천을 표시하지 않습니다. 1.7.70까지는 **삼성SDI 천안**과 따로 조회합니다. 개발 중인 다음 버전에서는 **천안 (삼성SDI·삼성전자)** 하나로 검색하고 회차마다 회사 이름을 표시합니다. UVIS BUS에서 확인할 때는 표시된 회사를 선택하세요.
+설치한 데이터에 **삼성전자 천안**이 있으면 해당 사업장과 운행일을 고른 뒤 정류장 또는 노선을 검색합니다. 정류장 좌표가 없는 시간표에서는 지도 핀과 거리 추천을 표시하지 않습니다. 1.7.71부터 **천안 (삼성SDI·삼성전자)** 하나로 검색하고 회차마다 회사 이름을 표시합니다. UVIS BUS에서 확인할 때는 표시된 회사를 선택하세요.
 
 ## Orion 실기기 검증 방법
 
 아이폰에서 PC 없이 시험하는 절차입니다. 삼성셔틀헬퍼의 Orion 호환성은 아직 확인되지 않았습니다.
 
-[Orion 설치](https://apps.apple.com/kr/app/orion-browser-by-kagi/id1484498200) · [1.7.70 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.70/samsung_shuttle_helper_1.7.70.zip) · [Orion 공식 안내](https://help.kagi.com/orion/browser-extensions/ios-ipados-extensions.html)
+[Orion 설치](https://apps.apple.com/kr/app/orion-browser-by-kagi/id1484498200) · [1.7.71 설치 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/releases/download/v1.7.71/samsung_shuttle_helper_1.7.71.zip) · [Orion 공식 안내](https://help.kagi.com/orion/browser-extensions/ios-ipados-extensions.html)
 
 1. 아이폰에 Orion을 설치하고 iOS와 Orion 버전을 기록합니다. 설치 ZIP을 파일 앱에 저장합니다. 압축을 풀지 마세요.
 2. Orion의 ••• → Settings → Extensions에서 Chrome 확장 프로그램을 켭니다.
 3. ••• → Extensions → + → Install from File에서 설치 ZIP을 선택합니다. 목록에 Samsung Shuttle Helper가 표시되고 활성화되는지 확인합니다.
 4. Orion에서 네이버 지도 웹페이지를 엽니다. 사이트 접근을 허용하고 새로고침한 뒤 ‘통근’를 누릅니다. 네이버 앱으로 넘어가면 Orion으로 돌아옵니다.
-5. 천안 · 평일 · 출근을 선택해 ‘망포’를 검색합니다. 정류장을 누르면 승차 예정 시각이 표시되는지 확인합니다. 패밀리데이로 바꾸면 평일 목록이 사라지고 시간표 미확인 안내가 나와야 합니다.
+5. 천안 · 평일 · 출근을 선택해 ‘망포’를 검색합니다. 정류장을 누르면 승차 예정 시각이 표시되는지 확인합니다. 패밀리데이로 바꾸면 평일 목록이 사라지고 삼성전자 회차만 나오며, 삼성SDI 천안은 조회 결과가 없다는 안내가 나와야 합니다.
 6. 평일로 돌아와 위치가 확인되는 정류장과 노선을 선택합니다. 지도를 이동하거나 확대할 때 핀과 노선이 지도와 함께 움직이는지 확인합니다.
 7. 네이버 부동산 웹에서 단지를 선택합니다. ‘통근’을 누르고 다른 지역의 단지로 바꿨을 때 조회 기준과 주변 정류장이 바뀌는지 확인합니다.
 
@@ -110,9 +112,9 @@ python -m src.cheonan_electronics output/sec_ui --cards --trim --previous output
 
 ## 아이폰 Safari에서 시간표 보기 (대체 방법)
 
-1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.70 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.70.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
+1. PC와 아이폰을 같은 Wi-Fi에 연결합니다. PC에서 [1.7.71 소스 ZIP](https://github.com/HyungDZ/samsungshuttlehelper/archive/refs/tags/v1.7.71.zip)을 받아 압축을 풉니다. `src`와 `mobile_web`가 보이는 폴더에서 `python -m src.serve_mobile --bind 0.0.0.0`을 실행합니다.
 2. PC의 `ipconfig`에서 Wi-Fi의 IPv4 주소를 확인합니다. 아이폰 Safari에서 `http://<PC의 IPv4 주소>:8765`를 엽니다. PC의 로컬 서버가 켜져 있어야 합니다.
-3. 1.7.70 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
+3. 1.7.71 설치 ZIP의 `data/shuttle_master.json`을 아이폰 **파일** 앱의 **나의 iPhone**에 옮깁니다. Safari에서 **파일 앱의 shuttle_master.json 선택**을 눌러 해당 파일을 선택합니다. 페이지를 새로 열 때 파일을 다시 선택합니다.
 4. 정류장 이름이나 노선명으로 검색합니다. 인근 정류장은 위도와 경도 또는 좌표가 들어 있는 네이버 웹 주소를 붙여 넣어 조회합니다. Safari에서는 이 시간표 주소를 직접 열어 사용합니다.
 
 서버는 화면을 구성하는 파일만 제공합니다. 파일 내용과 조회 위치는 아이폰에서 처리합니다.
