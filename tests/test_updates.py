@@ -57,3 +57,14 @@ const {newer,visible} = ShuttleUpdates;
   assert.equal(stale.latest.version,"1.7.68");
 })().catch(e=>{console.error(e);process.exitCode=1});
 """], cwd=EXT, check=True)
+
+
+def test_automatic_update_rules():
+    subprocess.run(["node", str(EXT.parent / "tests" / "auto_update.js")], check=True, timeout=60)
+
+
+def test_automatic_update_stays_in_the_worker():
+    import json
+    manifest = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
+    assert all("auto_update.js" not in script["js"] for script in manifest["content_scripts"])
+    assert '"auto_update.js"' in (EXT / "background.js").read_text(encoding="utf-8")

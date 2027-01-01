@@ -19,11 +19,11 @@ const ShuttleUpdateService = (() => {
   async function release() {
     const data = await load("releases/latest");
     const version = /^v(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(data.tag_name)?.[1];
-    if (!version || data.draft || data.prerelease ||
-        !data.assets?.some(item => item.name === "samsung_shuttle_helper_" + version + ".zip")) {
+    const asset = data.assets?.find(item => item.name === "samsung_shuttle_helper_" + version + ".zip");
+    if (!version || data.draft || data.prerelease || !asset) {
       throw new Error("Invalid release");
     }
-    return { version, notes: String(data.body || "").split("<!-- changes -->").pop()
+    return { version, digest: String(asset.digest || ""), notes: String(data.body || "").split("<!-- changes -->").pop()
       .split("<!-- links -->")[0].trim().slice(0, 650) };
   }
   async function notices() {

@@ -1,4 +1,4 @@
-importScripts("feedback.js", "update_service.js");
+importScripts("feedback.js", "update_service.js", "auto_update.js");
 
 let verificationPort;
 
@@ -36,8 +36,16 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return;
   if (message?.type === "shuttle-news") {
     if (sender.tab && sender.frameId !== 0) return;
-    ShuttleUpdateService.check(message.force === true).then(respond, () => respond(null));
+    ShuttleUpdateService.check(message.force === true).then(async (news) => {
+      respond({ ...news, ...await ShuttleAutoUpdate.state().catch(() => ({})) });
+      ShuttleAutoUpdate.run(news.latest);
+    }, () => respond(null));
     return true;
+  }
+  if (message?.type === "shuttle-open-updater") {
+    if (sender.tab && sender.frameId !== 0) return;
+    chrome.tabs.create({ url: chrome.runtime.getURL("update.html") });
+    return;
   }
   if (message?.type === "shuttle-feedback") {
     if (sender.tab && sender.frameId !== 0) return;
@@ -55,7 +63,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return response;
   });
   Promise.all([
-    load("data/shuttle_master.json").then((response) => response.json()),
+    Promise.all([load("data/shuttle_master.json").then((response) => response.json()), ShuttleAutoUpdate.timetable()])
+      .then(([master, fresh]) => fresh ? { ...master, ...fresh } : master),
     load("mobile.css").then((response) => response.text()),
     load("styles.css").then((response) => response.text()),
   ]).then(([master, css, desktopCss]) => respond({ master, css, desktopCss }), () => respond(null));

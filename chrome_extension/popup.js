@@ -84,6 +84,8 @@ async function renderMeta() {
     return;
   }
 
+  const { shuttleTimetableVersion: fresh } = await chrome.storage.local.get("shuttleTimetableVersion");
+  if (!isCustom && ShuttleUpdates.newer(fresh, chrome.runtime.getManifest().version)) source += ` · 시간표는 ${fresh}로 자동 업데이트됨`;
   const m = data.meta;
   box.innerHTML = `
     <div class="meta-row"><strong>소스:</strong> ${source}</div>
