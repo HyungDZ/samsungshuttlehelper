@@ -55,6 +55,8 @@
   check($(".shuttle-favorites").hidden, "an empty list takes up space");
 
   find("가역 1번 출구");
+  const detail = $(desktop ? ".ssh-station-detail" : ".body").textContent;
+  check(detail.includes("노선 전체 정류장") && !/위도|경도/.test(detail), "coordinates are shown in the detail");
   star("정류장").click(); await tick();
   check(star("정류장").getAttribute("aria-pressed") === "true", "stop was not starred");
   $(desktop ? ".ssh-trip-picker select" : ".trip-picker select").value = JSON.stringify(["a2", 1]);

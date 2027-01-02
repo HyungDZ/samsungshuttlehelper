@@ -1107,8 +1107,6 @@
     const { trip, stop } = selectedEntry;
     const action = stop.is_destination ? "사업장 도착" : trip.direction === "퇴근" ? "하차" : "승차";
     const [representative] = model.filterStops([station], currentWorkType, timeRange);
-    const positionDetails = (point, summary) => `<details><summary>${escapeHtml(summary)}</summary>
-      <p>위도 ${point.lat.toFixed(6)} · 경도 ${point.lng.toFixed(6)}</p></details>`;
     const connection = model.routeConnectionMessage(geometry, stop.order);
     const ordered = model.orderedEntries(station, currentWorkType, timeRange);
     const options = ordered.length > 1 ? ordered.map((option) => {
@@ -1134,9 +1132,8 @@
         <div>${escapeHtml(model.locationLabel(stop, action))}</div>
         ${connection ? `<p class="ssh-route-status">${escapeHtml(connection)}</p>` : ""}
         ${geometry.segments.length ? `<details><summary>정류장 연결선</summary><p>${escapeHtml(model.routeHelp)}</p></details>` : ""}
-        ${model.hasCoordinates(stop.point) ? positionDetails(stop.point, `${action} 위치`) : ""}
         ${representative && model.hasDifferentRepresentative(representative, stop)
-          ? positionDetails(representative.point, `목록 기준 위치 · ${model.locationLabel(representative, action)}`) : ""}
+          ? `<div>목록 기준 위치 · ${escapeHtml(model.locationLabel(representative, action))}</div>` : ""}
         <details><summary>노선 전체 정류장</summary><ol class="ssh-itinerary">${itinerary}</ol></details>
       </div>`;
   }

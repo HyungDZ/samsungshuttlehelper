@@ -395,16 +395,6 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     list.append(item);
   }
 
-  function renderLocation(body, location, action, summary) {
-    body.append(element("p", model.locationLabel(location, action), "hint"));
-    if (model.hasCoordinates(location.point)) {
-      const details = element("details");
-      details.append(element("summary", summary), element("p",
-        `위도 ${location.point.lat.toFixed(6)} · 경도 ${location.point.lng.toFixed(6)}`, "hint"));
-      body.append(details);
-    }
-  }
-
   function renderDetail(body) {
     const title = element("h3", `${stop.name} · ${direction}`, "body-title");
     title.tabIndex = -1;
@@ -482,12 +472,9 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const location = entry?.stop || stop;
     if (direction === "출근" && !location.is_destination) return;
     const action = location.is_destination ? "사업장 도착" : direction === "출근" ? "승차" : "하차";
-    renderLocation(body, location, action, `${action} 위치`);
+    body.append(element("p", model.locationLabel(location, action), "hint"));
     if (model.hasDifferentRepresentative(stop, location)) {
-      const details = element("details");
-      details.append(element("summary", `목록 기준 위치 · ${model.locationLabel(stop, action)}`),
-        element("p", `위도 ${stop.point.lat.toFixed(6)} · 경도 ${stop.point.lng.toFixed(6)}`, "hint"));
-      body.append(details);
+      body.append(element("p", `목록 기준 위치 · ${model.locationLabel(stop, action)}`, "hint"));
     }
   }
 

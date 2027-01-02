@@ -113,6 +113,11 @@ console.log('ENGINE_OK');
     assert "ENGINE_OK" in res.stdout
 
 
+def test_stop_detail_never_shows_raw_coordinates():
+    for name in ("mobile.js", "content.js"):
+        assert "위도" not in (EXT / name).read_text(encoding="utf-8"), name
+
+
 def test_naver_camera_reads_raster_and_vector_renderers():
     import shutil
     import subprocess
