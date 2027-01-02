@@ -106,6 +106,11 @@
   check(row("합성 순환").querySelector(".shuttle-favorite-runs").textContent.includes("정문"), "runs are not listed");
 
   const order = disk.shuttleFavorites.map(({ name }) => name);
+  if (!desktop) { // The list view shows one pane at a time.
+    $('[data-to="saved"]').click();
+    check($(".shuttle-favorites").getClientRects().length && !$(".stop-search").getClientRects().length
+      && $('.panes [aria-current="page"]').textContent === "즐겨찾기", "saved pane is not shown alone");
+  }
   row("가역 1번 출구").querySelector('[aria-label$="삭제"]').click(); await tick();
   check(disk.shuttleFavorites.length === 3 && root.activeElement?.textContent === "되돌리기", "delete offers no undo");
   root.activeElement.click(); await tick();

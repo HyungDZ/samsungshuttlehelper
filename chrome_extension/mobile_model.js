@@ -646,7 +646,7 @@
     ctx.strokeStyle = "#fff";
     ctx.stroke();
     ctx.lineWidth = 3;
-    ctx.strokeStyle = direction === "퇴근" ? "#dc2626" : "#1d4ed8";
+    ctx.strokeStyle = direction === "퇴근" ? "#b8361b" : "#075c58";
     ctx.stroke();
   }
 

@@ -552,7 +552,7 @@
     pill.id = PILL_ID;
     pill.type = "button";
     pill.className = "ssh-mobile-pill";
-    pill.innerHTML = `<span class="ssh-pill-icon">🚌</span><span class="ssh-pill-text">셔틀 TOP 3 보기</span>`;
+    pill.innerHTML = `<span class="ssh-pill-text">셔틀 TOP 3 보기</span>`;
     uiRoot.appendChild(pill);
 
     try {
@@ -669,6 +669,8 @@
     else pill.classList.add("pill-warn");
   }
 
+  const GPS_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2.500v3.500M12 18v3.500M2.500 12H6M18 12h3.500"/></svg>';
+
   function ensurePanel() {
     let panel = uiRoot.getElementById(PANEL_ID);
     if (panel) return panel;
@@ -679,10 +681,10 @@
       <div class="ssh-drag-zone">
         <button type="button" class="ssh-mobile-handle" aria-label="패널 높이 조절"><span></span></button>
         <div class="ssh-header" title="드래그해서 위치를 옮기거나 아래로 내려 접을 수 있습니다">
-          <span class="ssh-title">🚌 사내 통근버스</span>
+          <span class="ssh-title">사내 통근버스</span>
           <div class="ssh-header-actions">
             <button type="button" class="ssh-icon-btn ssh-pin-toggle active" aria-pressed="true" title="지도 위 정류장 마커 표시 켜기/끄기">핀 켜짐</button>
-            <button type="button" class="ssh-icon-btn ssh-gps" aria-label="내 위치로 정류장 찾기" title="내 현재 위치 기준으로 찾기">📍</button>
+            <button type="button" class="ssh-icon-btn ssh-gps" aria-label="내 위치로 정류장 찾기" title="내 현재 위치 기준으로 찾기">${GPS_ICON}</button>
             <button type="button" class="ssh-icon-btn ssh-mobile-expand" title="패널 크기 조절">크게 ▴</button>
             <button type="button" class="ssh-icon-btn ssh-toggle" title="접기">접기 ✕</button>
           </div>
@@ -716,9 +718,9 @@
           <button type="submit">검색</button>
         </form>
         </details>
-        <div class="ssh-route-catalog"></div>
         <div class="ssh-risks"></div>
         <div class="ssh-sections"></div>
+        <div class="ssh-route-catalog"></div>
       </div>
     `;
     uiRoot.appendChild(panel);
@@ -732,13 +734,22 @@
     workplacePicker.hidden = workplacePicker.options.length < 2;
     workplacePicker.value = workplace;
     const timeControls = panel.querySelector(".ssh-time-filter");
+    let timeOpen = false;
     function renderTimeControls() {
-      timeControls.replaceChildren(model.timeRangeControl(timeRange, (range, direction) => {
+      const times = document.createElement("details");
+      const summary = document.createElement("summary");
+      const scope = [filterDirection, timeRange && `${timeRange.start}~${timeRange.end}`].filter(Boolean).join(" ");
+      summary.textContent = `방향·시간대 · ${scope || "전체"}`;
+      times.open = timeOpen || Boolean(scope);
+      times.addEventListener("toggle", () => { timeOpen = times.open; });
+      timeControls.replaceChildren(times);
+      times.append(summary, model.timeRangeControl(timeRange, (range, direction) => {
         timeRange = range;
         filterDirection = direction;
         if (selectedStationId && (!direction || selectedEntry.trip.direction === direction)) selectStation(selectedStationId);
         else selectStation(null);
         refreshView();
+        timeOpen = true;
         renderTimeControls();
         timeControls.querySelector("button[type=submit]").focus({ preventScroll: true });
       }, filterDirection));
@@ -747,7 +758,10 @@
     const areasWrap = panel.querySelector(".ssh-quick-areas");
     const dayNotice = panel.querySelector(".ssh-day-notice");
     const news = globalThis.ShuttleUpdates?.mount();
-    if (news) panel.querySelector(".ssh-context").after(news);
+    if (news) {
+      news.classList.add("ssh-news");
+      panel.querySelector(".ssh-route-catalog").after(news);
+    }
     function renderWorkplaceContext() {
       news?.updateSite(companyOf({ workplace }) ? model.workplaceMembers(workplace) : workplace);
       const areas = quickAreasFor(workplace);
@@ -854,7 +868,7 @@
       setMobileSheetState(direction === "up" ? "full" : mobileSheetState === "full" ? "half" : "closed");
     });
     grip.addEventListener("click", () => setMobileSheetState(mobileSheetState === "full" ? "half" : "full"));
-    panel.querySelector(".ssh-context").append(ShuttleFeedback.button());
+    panel.querySelector(".ssh-body").append(ShuttleFeedback.button());
 
     renderWorkplaceContext();
     areasWrap.addEventListener("click", (e) => {
@@ -919,12 +933,12 @@
       }
       gpsBtn.disabled = true;
       status.textContent = "현재 위치를 확인하고 있습니다.";
-      gpsBtn.textContent = "⏳";
+      gpsBtn.textContent = "…";
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           gpsBtn.disabled = false;
           status.textContent = "현재 위치를 기준으로 표시합니다.";
-          gpsBtn.textContent = "📍";
+          gpsBtn.innerHTML = GPS_ICON;
           selectStation(null);
           manualOrigin = {
             lat: pos.coords.latitude,
@@ -940,7 +954,7 @@
           status.textContent = error.code === 1
             ? "위치 권한이 꺼져 있습니다. 사이트 권한을 허용하거나 위에서 권역을 선택하세요."
             : "위치를 확인하지 못했습니다. 다시 누르거나 위에서 권역을 선택하세요.";
-          gpsBtn.textContent = "📍";
+          gpsBtn.innerHTML = GPS_ICON;
         },
         { enableHighAccuracy: true, timeout: 7000 }
       );
@@ -1040,12 +1054,17 @@
     const allRoutes = st.filtered_routes || st.routes || [];
     const isExpanded = expandedStations.has(st.id);
     const routes = isExpanded ? allRoutes : allRoutes.slice(0, 3);
+    const first = routes[0];
+    // Shown large at the left of the card, so the first row does not repeat it.
+    const firstTime = first && model.timeLabel(st.direction, first,
+      { eta: first.stop_eta, boarding_time: first.boarding_time }).match(/\d\d:\d\d/)?.[0];
     const routeHtml = routes
-      .map((r) => {
+      .map((r, row) => {
         const timeStr = model.timeLabel(st.direction, r, { eta: r.stop_eta, boarding_time: r.boarding_time });
         const wtLabel = window.ShuttleEngine.formatWorkType(r.work_type);
         return `<div class="ssh-route-row">
-          <span class="ssh-time">${escapeHtml(timeStr)}</span>
+          <span class="ssh-time">${row || !firstTime ? escapeHtml(timeStr)
+            : escapeHtml(timeStr).replace(firstTime, `<span class="ssh-shown-large">${firstTime}</span>`)}</span>
           <span class="ssh-wt">${escapeHtml(wtLabel)}</span>
           <span class="ssh-rname">${escapeHtml(r.route_name)}</span>
         </div>`;
@@ -1068,7 +1087,7 @@
     const position = model.locationLabel({ ...st, point }, st.direction === "출근" ? "승차" : "하차");
 
     return `
-      <div class="ssh-card ssh-selectable-card" data-select-station="${escapeHtml(st.id)}">
+      <div class="ssh-card ssh-selectable-card ${st.direction === "퇴근" ? "off" : "go"}${firstTime ? "" : " no-time"}" data-time="${firstTime || "시각 없음"}" data-select-station="${escapeHtml(st.id)}">
         <div class="ssh-card-top">
           <span class="ssh-rank ${st.direction === "퇴근" ? "off" : "go"}">${idx != null ? idx + 1 : (st.direction === "퇴근" ? "퇴" : "출")}</span>
           <button type="button" class="ssh-sname" data-select-station="${escapeHtml(st.id)}">${escapeHtml(st.name)}</button>
@@ -1102,14 +1121,14 @@
       const select = model.matchesStopTime(row, timeRange, trip)
         ? `<button type="button" data-select-station="${escapeHtml(row.id)}"
         data-trip-entry="${escapeHtml(model.entryKey({ trip, stop: row }))}">${label}</button>` : label;
-      return `<li value="${escapeHtml(row.order)}">${select}</li>`;
+      return `<li value="${escapeHtml(row.order)}"${row.order === stop.order ? ' class="is-here"' : ""}>${select}</li>`;
     }).join("");
     return `<div class="ssh-sec-row">
         <h2 class="ssh-sec-title ssh-selected-title" tabindex="-1">${escapeHtml(station.name)} · ${escapeHtml(station.direction)}</h2>
         <button type="button" class="ssh-clear-pin-btn">목록으로</button>
       </div>
-      <div class="ssh-card ssh-station-detail">
-        <strong class="ssh-stop-time">${escapeHtml(model.timeLabel(trip.direction, trip, stop))}</strong>
+      <div class="ssh-card ssh-station-detail ${trip.direction === "퇴근" ? "off" : "go"}">
+        <strong class="ssh-stop-time">${escapeHtml(model.timeLabel(trip.direction, trip, stop)).replace(/\d\d:\d\d/, "<time>$&</time>")}</strong>
         <div>${escapeHtml(schedule.service_day || "평일")} 시간표 기준 · ${escapeHtml(model.departureLabel(trip))}</div>
         ${options ? `<label class="ssh-trip-picker">출발시간 선택<select>${options}</select></label>` : `<div>${escapeHtml(withCompany(trip, trip.name))}</div>`}
         <div>${escapeHtml(model.locationLabel(stop, action))}</div>
@@ -1118,7 +1137,7 @@
         ${model.hasCoordinates(stop.point) ? positionDetails(stop.point, `${action} 위치`) : ""}
         ${representative && model.hasDifferentRepresentative(representative, stop)
           ? positionDetails(representative.point, `목록 기준 위치 · ${model.locationLabel(representative, action)}`) : ""}
-        <details><summary>노선 전체 정류장</summary><ol>${itinerary}</ol></details>
+        <details><summary>노선 전체 정류장</summary><ol class="ssh-itinerary">${itinerary}</ol></details>
       </div>`;
   }
 
@@ -1241,7 +1260,7 @@
       const jumpLand = mobile
         ? window.ShuttleEngine.buildMobileNaverLandUrl(36.8151, 127.1139, 15)
         : window.ShuttleEngine.buildNaverLandUrl(36.8151, 127.1139, 16);
-      crossEl.innerHTML = `<a class="ssh-cross-btn" href="${jumpLand}">🏠 천안 부동산</a>`;
+      crossEl.innerHTML = `<a class="ssh-cross-btn" href="${jumpLand}">천안 부동산</a>`;
       risksEl.replaceChildren();
       secEl.innerHTML = `<p>${escapeHtml(model.recommendationScope)}</p><button type="button" class="ssh-edit-search">정류장 이름 검색</button>`;
       updateMobilePillSummary(null, null, null);
@@ -1311,10 +1330,10 @@
         : renderEmptyDirection("퇴근", origin);
 
     const goSection = `
-      <div class="ssh-sec-title go">🔵 출근 정류장 TOP 3</div>
+      <div class="ssh-sec-title go">출근 정류장 TOP 3</div>
       ${goHtml}`;
     const offSection = `
-      <div class="ssh-sec-title off">🔴 퇴근 정류장 TOP 3</div>
+      <div class="ssh-sec-title off">퇴근 정류장 TOP 3</div>
       ${offHtml}`;
     secEl.innerHTML = `<p>${escapeHtml(model.recommendationScope)}</p>${filterDirection === "퇴근" ? "" : goSection}${filterDirection === "출근" ? "" : offSection}`;
   }

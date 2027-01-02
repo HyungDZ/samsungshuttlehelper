@@ -136,6 +136,9 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   let pinTargets = [];
   let mapTargets = [];
   let listReturn = null;
+  let pane = "near";
+  const paneScroll = {};
+  let timeOpen = false;
   const stopLists = new Map();
   const mapButtons = new Map();
 
@@ -247,7 +250,54 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   }
 
   function focusBody(selector) {
-    panel.querySelector(selector)?.focus({ preventScroll: true });
+    const target = [...panel.querySelectorAll(selector)].find((node) => node.getClientRects().length)
+      || panel.querySelector(".panes [aria-current]");
+    target?.focus({ preventScroll: true });
+  }
+
+  // The list view is split into four panes. Every control stays in the page; only one pane is shown.
+  const PANES = [
+    ["near", "주변", '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>'],
+    ["find", "찾기", '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>'],
+    ["saved", "즐겨찾기", '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8Z"/>'],
+    ["more", "더보기", '<path d="M4 7h16M4 12h16M4 17h10"/>'],
+  ];
+  const paneBar = element("nav", null, "panes");
+  paneBar.setAttribute("aria-label", "화면 이동");
+  for (const [id, label, icon] of PANES) {
+    const item = button("", () => { showPane(id); panel.querySelector(".body").scrollTop = paneScroll[id] || 0; });
+    item.dataset.to = id;
+    item.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    item.append(element("span", label));
+    paneBar.append(item);
+  }
+  function showPane(next) {
+    const body = panel.querySelector(".body");
+    if (body && next !== pane) paneScroll[pane] = body.scrollTop;
+    pane = next;
+    panel.dataset.pane = next;
+    for (const item of paneBar.children) {
+      if (item.dataset.to === next) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
+  }
+  const PANE_OF = [
+    [".voice-search, .stop-search, .search-title, .search-empty, .shuttle-route-catalog, .body > .stop", "find"],
+    [".shuttle-favorites, .shuttle-favorite-place, .saved-empty", "saved"],
+    [".shuttle-news, .more-list", "more"],
+    [".tabs, .time-options", "near find"],
+  ];
+  function mountPanel(header, body) {
+    panel.dataset.direction = direction;
+    panel.classList.toggle("has-panes", loadState === "ready" && !stop);
+    panel.replaceChildren(grip, header, body, ...(loadState === "ready" && !stop ? [paneBar] : []));
+    if (stop) return;
+    for (const node of body.children) {
+      node.dataset.pane = PANE_OF.find(([selector]) => node.matches(selector))?.[1] || "near";
+      // Without map positions the near pane would be empty, so it also holds the search.
+      if (dayView?.timetableOnly && node.dataset.pane === "find") node.dataset.pane = "near find";
+    }
+    showPane(pane);
   }
 
   function resetSelection() {
@@ -324,13 +374,24 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     item.dataset.listKey = JSON.stringify([source, candidate.id]);
     item.append(element("strong", candidate.name), element("span", stopCaption(candidate, direction)));
     const companies = [...new Set(candidate.trips.map(({ trip }) => companyOf(trip)))].filter(Boolean);
-    if (companies.length) item.append(element("span", companies.join(" · ")));
+    if (companies.length) item.append(element("span", companies.join(" · "), companies.length === 1 ? "one-company" : ""));
     if (source === "nearby") {
       const selected = model.chooseEntry(candidate, workType, recentTrip, timeRange);
-      if (selected) item.append(element("b", withCompany(selected.trip, direction === "퇴근"
-        ? model.departureLabel(selected.trip)
-        : model.timeLabel(direction, selected.trip, selected.stop))));
+      if (selected) {
+        const text = withCompany(selected.trip, direction === "퇴근"
+          ? model.departureLabel(selected.trip)
+          : model.timeLabel(direction, selected.trip, selected.stop));
+        const line = element("b"), time = text.match(/\d\d:\d\d/)?.[0];
+        if (time) { // Shown large at the left, so the line itself does not repeat it.
+          const [before, ...after] = text.split(time);
+          line.append(before, element("time", time, "shown-large"), after.join(time));
+        } else line.textContent = text;
+        item.dataset.time = time || "시각 없음";
+        item.classList.toggle("no-time", !time);
+        item.append(line);
+      }
     }
+    if (candidate.distance !== undefined) item.dataset.walk = `도보 추정 ${engine.estimateWalkMin(candidate.distance)}분`;
     list.append(item);
   }
 
@@ -399,11 +460,13 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       }
       const details = element("details");
       details.append(element("summary", "노선 전체 정류장"));
-      const itinerary = element("ol");
+      const itinerary = element("ol", null, "itinerary");
       const stations = new Map(getStops(direction).map((station) => [station.id, station]));
       for (const row of trip.stops) {
         const item = element("li");
         item.value = row.order;
+        item.dataset.order = row.order;
+        item.classList.toggle("is-here", row.order === entry.stop.order);
         const station = stations.get(row.id);
         if (station && model.matchesStopTime(row, timeRange, entry?.trip)) {
           item.append(button(model.itineraryLabel(row), () => {
@@ -471,6 +534,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         query = spoken?.stop || "";
         resetSelection();
         stopLists.clear();
+        pane = "find";
         render();
         (panel.querySelector(".stop-search input") || panel.querySelector(".workplace"))?.focus();
       },
@@ -496,7 +560,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   function favoriteSection() {
     favoriteList ??= Favorites.mount({
       store: favorites,
-      open: isMap || standalone, // The property view keeps its commute summary in sight.
+      open: true,
       lookup: () => Favorites.createLookup(schedule, day, workplaces),
       onOpen: (found) => {
         switchTimetable(found.workplace, found.direction);
@@ -509,6 +573,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         switchTimetable(site, way);
         origin = { ...point, title: name };
         allNearby = true;
+        pane = "near";
         model.centerMap(camera, point);
         render();
         focusBody(".body-title, .shortcut button, .workplace");
@@ -528,7 +593,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
   function render() {
     const header = element("header");
     const actions = element("div", null, "sheet-actions");
-    actions.append(ShuttleFeedback.button(), button(stop ? "접기" : "닫기", close));
+    actions.append(...(stop || loadState !== "ready" ? [ShuttleFeedback.button()] : []), button(stop ? "접기" : "닫기", close));
     header.append(stop ? button("목록으로", returnToList) : element("strong", workplace ? model.workplaceLabel(workplace) : "통근버스"), actions);
     launcher.setAttribute("aria-label", stop ? `${stop.name} · ${direction} 상세 펼치기` : launcherLabel);
     const body = element("div", null, "body");
@@ -542,12 +607,13 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         retry.className = "retry-assets";
         body.append(retry);
       }
-      panel.replaceChildren(grip, header, body);
+      mountPanel(header, body);
       return;
     }
     panel.classList.toggle("has-selection", Boolean(stop));
     if (!standalone && globalThis.ShuttleUpdates) {
       news ??= ShuttleUpdates.mount();
+      news.classList.add("shuttle-news");
       news.updateSite(companyOf({ workplace }) ? model.workplaceMembers(workplace) : workplace);
       body.append(news);
     }
@@ -557,6 +623,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     const cameraRecovery = button("정류장 이름 검색", () => {
       if (stop) returnToList();
       if (!direction && workplace) { direction = "출근"; render(); }
+      showPane("find");
       (panel.querySelector(".stop-search input") || panel.querySelector(".workplace"))?.focus();
     });
     cameraRecovery.className = "camera-recovery";
@@ -598,7 +665,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       conditions.append(service);
       if (dayView.infoOnly) {
         if (favorites) body.prepend(favoriteSection());
-        panel.replaceChildren(grip, header, body);
+        mountPanel(header, body);
         if (!standalone) { mapStatus.hidden = cameraRecovery.hidden = true; }
         paintPins();
         return;
@@ -611,13 +678,19 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
     }
     const tab = element("div", null, "tabs");
     if (workplace && trips.length) {
-      conditions.append(tab, model.timeRangeControl(timeRange, (range) => {
-        timeRange = range;
-        stopLists.clear();
-        collision = null;
-        applyFilters();
-        focusBody(".shuttle-time-filter button[type=submit]");
-      }));
+      const times = element("details", null, "time-options");
+      times.open = timeOpen || Boolean(timeRange);
+      times.addEventListener("toggle", () => { timeOpen = times.open; });
+      times.append(element("summary", `시간대 · ${timeRange ? `${timeRange.start}~${timeRange.end}` : "전체"}`),
+        model.timeRangeControl(timeRange, (range) => {
+          timeOpen = true;
+          timeRange = range;
+          stopLists.clear();
+          collision = null;
+          applyFilters();
+          focusBody(".shuttle-time-filter button[type=submit]");
+        }));
+      conditions.append(tab, times);
     }
     const basis = element("div", null, "basis");
     const refreshOrigin = button("이 지도 중심으로 다시 조회", () => {
@@ -685,7 +758,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
           const hit = sets[dir].nearby[0];
           const shortcut = button(hit ? `${dir} · ${hit.name}` : `${dir} · 정류장 시간표 검색`, () => {
             if (hit) choose(hit, shortcut, dir, true);
-            else { direction = dir; resetSelection(); render(); panel.querySelector(".stop-search input")?.focus(); }
+            else { direction = dir; pane = "find"; resetSelection(); render(); panel.querySelector(".stop-search input")?.focus(); }
           });
           shortcut.dataset.listKey = dir;
           const row = element("div", null, "shortcut");
@@ -751,7 +824,9 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
             body.append(title);
             if (!matches.length) {
               body.append(element("p", `${model.workplaceLabel(workplace)} · ${direction} · ${workType === "ALL" ? "전체 근무 형태" : engine.formatWorkType(workType)}`, "hint"),
-                button("검색어 수정", () => input.focus()));
+                button("검색어 수정", () => { showPane("find"); input.focus(); }));
+              body.lastElementChild.classList.add("search-empty");
+              body.lastElementChild.previousElementSibling.classList.add("search-empty");
             } else for (const match of matches) renderStop(body, match, "search");
           }
         }
@@ -763,7 +838,14 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
       if (shortcuts) tab.after(favoriteSection());
       else body.prepend(favoriteSection());
     }
-    panel.replaceChildren(grip, header, body);
+    if (!stop) {
+      const about = element("div", null, "more-list");
+      about.append(element("p", "불편한 점이 있으면 개발자에게 알려 주세요.", "hint"), ShuttleFeedback.button());
+      body.append(about);
+      if (favorites) body.append(element("p", "자주 쓰는 정류장이나 노선을 열고 별표를 누르면 여기에 모입니다.", "saved-empty hint"));
+    }
+    if (stop && news && !news.hasAttribute("data-new")) body.append(news);
+    mountPanel(header, body);
     if (!standalone) syncCameraControls();
     paintPins();
   }
@@ -928,7 +1010,7 @@ window.startShuttleMobile = async function ({ loadLocalAssets } = {}) {
         marker = button("", () => {
           const candidates = marker.shuttleStops;
           if (candidates.length === 1) choose(candidates[0]);
-          else { resetSelection(); collision = candidates; if (panel.hidden) open(); else render(); }
+          else { resetSelection(); collision = candidates; pane = "near"; if (panel.hidden) open(); else render(); }
         });
         marker.append(element("span", null, "pin-dot"));
         mapButtons.set(key, marker);
