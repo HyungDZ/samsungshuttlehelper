@@ -149,6 +149,12 @@ assert.equal(messages.at(-1).zoom, 14);
 closeTo(messages.at(-1).angle, Math.PI / 2);
 requests[panRequest]({ detail: '{"x":-20,"y":40}' });
 assert.deepEqual(movements.at(-1), new Point(130, 240));
+canvas = null;
+connect();
+// map.naver.com wraps the library's own element in the React one.
+canvas = { ...createElement(), closest: () => ({ parentElement: container }) };
+connect();
+assert.equal(messages.at(-1)?.zoom, 14, "a map inside a React wrapper was not found");
 pitch = 30;
 listeners.get("render")();
 assert.equal(messages.at(-1).blocked, true);

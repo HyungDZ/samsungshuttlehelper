@@ -88,6 +88,12 @@
   byText("새로 말하기").click();
   say("(((*** \\d+ [");
   check(!$(".voice-candidate") && status(), "garbage input was not handled");
+  const media = window.matchMedia;
+  window.matchMedia = () => ({ matches: true });
+  $(".voice-search input").focus();
+  say("내일 오전 7시 망포역 출근 삼성SDI 천안");
+  check(root.activeElement !== $(".voice-search input"), "on-screen keyboard still covers the answer");
+  window.matchMedia = media;
   byText("직접 검색하기").click();
   check(!$(".voice-search").open && root.activeElement === $(".stop-search input"), "manual search fallback failed");
 

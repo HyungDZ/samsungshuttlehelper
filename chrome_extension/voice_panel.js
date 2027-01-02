@@ -171,6 +171,7 @@
       }
       const waiting = query && output.querySelector(".voice-choices");
       run((now) => waiting ? engine.refine(query, text, { now }) : engine.followUp(query, text, { now }), false);
+      if (global.matchMedia?.("(pointer: coarse)").matches) input.blur(); // The on-screen keyboard covers the answer.
     });
     return box;
   }

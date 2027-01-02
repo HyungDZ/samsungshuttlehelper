@@ -3,7 +3,12 @@
   const PROPERTY_EVENT = "samsung-shuttle-property-origin";
 
   function findMap(container, matches) {
-    const fiberKey = Object.keys(container).find((key) => key.startsWith("__reactFiber$"));
+    // The map library may create its own element inside the React one.
+    let fiberKey;
+    for (let depth = 0; container && depth < 4; depth++, container = container.parentElement) {
+      fiberKey = Object.keys(container).find((key) => key.startsWith("__reactFiber$"));
+      if (fiberKey) break;
+    }
     if (!fiberKey) return null;
 
     // The site keeps the map in a React hook. Match it to the visible map element.
